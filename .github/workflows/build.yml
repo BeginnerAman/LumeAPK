@@ -1,0 +1,53 @@
+name: Build LumeAPK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Debug & Release APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build Debug & Release APKs
+        run: gradle assembleDebug assembleRelease --no-daemon
+
+      - name: Package named APKs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/LumeAPK-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk dist/LumeAPK-release.apk
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk dist/LumeAPK-release.apk
+          fi
+
+      - name: Upload LumeAPK-debug.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumeAPK-debug
+          path: dist/LumeAPK-debug.apk
+
+      - name: Upload LumeAPK-release.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumeAPK-release
+          path: dist/LumeAPK-release.apk
