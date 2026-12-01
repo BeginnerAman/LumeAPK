@@ -1,30 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LumeAPK</string>
-    <string name="personal_badge">LumeAPK</string>
     <string name="search_hint">Search apps, filenames, or packages…</string>
     <string name="grant_full_access">Grant Full Access</string>
     <string name="permission_banner_title">Full device scan locked</string>
     <string name="permission_banner_desc">Allow All Files Access to auto-discover, rename, and delete APKs anywhere on your device.</string>
-    <string name="add_apk">Add APK</string>
-    <string name="add_to_category">Add to %1$s</string>
     <string name="select">Select</string>
     <string name="done">Done</string>
     <string name="sort">Sort</string>
     <string name="dates">Dates</string>
     <string name="empty_title">No APKs found</string>
-    <string name="empty_subtitle">Tap + Add APK to import an installer package or grant storage access to scan your device.</string>
+    <string name="empty_subtitle">Grant storage access to scan your device, or open any .apk file from your file manager into LumeAPK.</string>
     <string name="install">Install</string>
     <string name="update">Update</string>
     <string name="reinstall">Reinstall</string>
     <string name="all">All</string>
     <string name="none">None</string>
-    <string name="move">Move</string>
     <string name="delete">Delete</string>
+    <string name="clean_all">Clean All</string>
     <string name="cancel">Cancel</string>
     <string name="confirm">Confirm</string>
     <string name="save">Save</string>
-    <string name="create">Create</string>
     <string name="rename">Rename</string>
     <string name="close">Close</string>
 </resources>

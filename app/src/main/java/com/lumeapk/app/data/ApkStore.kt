@@ -2,10 +2,12 @@ package com.lumeapk.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.lumeapk.app.model.ApkFilter
 import com.lumeapk.app.model.ApkItem
 import com.lumeapk.app.model.ApkSource
 import com.lumeapk.app.model.InstallStatus
 import com.lumeapk.app.model.SortOrder
+import com.lumeapk.app.model.ThemeMode
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,27 +18,13 @@ class ApkStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "lume_apk_store"
-        private const val KEY_CACHED_APKS = "cached_apks_v1"
-        private const val KEY_CATEGORIES = "categories_v1"
-        private const val KEY_CATEGORIES_INIT = "categories_init_v1"
-        private const val KEY_ASSIGNMENTS = "category_assignments_v1"
+        private const val KEY_CACHED_APKS = "cached_apks_v2"
         private const val KEY_IMPORTED_URIS = "imported_uris_v1"
         private const val KEY_SORT_ORDER = "sort_order_v1"
         private const val KEY_DATE_GROUPING = "date_grouping_v1"
-        private const val KEY_SELECTED_CATEGORY = "selected_category_v1"
+        private const val KEY_SELECTED_FILTER = "selected_filter_v1"
         private const val KEY_THEME_ID = "theme_id_v1"
-        private const val KEY_NIGHT_MODE = "night_mode_v1"
-
-        val DEFAULT_CATEGORIES = listOf("Apps", "Games", "Tools", "Mods")
-        const val CATEGORY_ALL = "All"
-        const val CATEGORY_OTHER = "Other"
-    }
-
-    init {
-        if (!prefs.getBoolean(KEY_CATEGORIES_INIT, false)) {
-            saveCategories(DEFAULT_CATEGORIES)
-            prefs.edit().putBoolean(KEY_CATEGORIES_INIT, true).apply()
-        }
+        private const val KEY_THEME_MODE = "theme_mode_v1"
     }
 
     fun getThemeId(): String = prefs.getString(KEY_THEME_ID, "lavender") ?: "lavender"
@@ -45,10 +33,10 @@ class ApkStore(context: Context) {
         prefs.edit().putString(KEY_THEME_ID, themeId).apply()
     }
 
-    fun isNightMode(): Boolean = prefs.getBoolean(KEY_NIGHT_MODE, false)
+    fun getThemeMode(): ThemeMode = ThemeMode.fromName(prefs.getString(KEY_THEME_MODE, null))
 
-    fun setNightMode(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_NIGHT_MODE, enabled).apply()
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
     }
 
     fun getSortOrder(): SortOrder = SortOrder.fromName(prefs.getString(KEY_SORT_ORDER, null))
@@ -63,138 +51,11 @@ class ApkStore(context: Context) {
         prefs.edit().putBoolean(KEY_DATE_GROUPING, enabled).apply()
     }
 
-    fun getSelectedCategory(): String =
-        prefs.getString(KEY_SELECTED_CATEGORY, CATEGORY_ALL) ?: CATEGORY_ALL
+    fun getSelectedFilter(): ApkFilter =
+        ApkFilter.fromName(prefs.getString(KEY_SELECTED_FILTER, null))
 
-    fun setSelectedCategory(category: String) {
-        prefs.edit().putString(KEY_SELECTED_CATEGORY, category).apply()
-    }
-
-    fun getCategories(): List<String> {
-        val raw = prefs.getString(KEY_CATEGORIES, null) ?: return DEFAULT_CATEGORIES
-        return try {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val item = arr.optString(i).trim()
-                    if (item.isNotEmpty() &&
-                        !item.equals(CATEGORY_ALL, ignoreCase = true) &&
-                        !item.equals(CATEGORY_OTHER, ignoreCase = true)
-                    ) {
-                        add(item)
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            DEFAULT_CATEGORIES
-        }
-    }
-
-    fun saveCategories(categories: List<String>) {
-        val arr = JSONArray()
-        categories.distinct().forEach { arr.put(it) }
-        prefs.edit().putString(KEY_CATEGORIES, arr.toString()).apply()
-    }
-
-    fun addCategory(name: String): Boolean {
-        val clean = name.trim()
-        if (clean.isEmpty() ||
-            clean.equals(CATEGORY_ALL, ignoreCase = true) ||
-            clean.equals(CATEGORY_OTHER, ignoreCase = true)
-        ) {
-            return false
-        }
-        val current = getCategories().toMutableList()
-        if (current.any { it.equals(clean, ignoreCase = true) }) {
-            return false
-        }
-        current.add(clean)
-        saveCategories(current)
-        return true
-    }
-
-    fun deleteCategory(name: String) {
-        val current = getCategories().filterNot { it.equals(name, ignoreCase = true) }
-        saveCategories(current)
-
-        val assignments = getAssignments().toMutableMap()
-        var changed = false
-        val iterator = assignments.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (entry.value.equals(name, ignoreCase = true)) {
-                entry.setValue(CATEGORY_OTHER)
-                changed = true
-            }
-        }
-        if (changed) {
-            saveAssignments(assignments)
-        }
-        if (getSelectedCategory().equals(name, ignoreCase = true)) {
-            setSelectedCategory(CATEGORY_ALL)
-        }
-    }
-
-    fun getAssignments(): Map<String, String> {
-        val raw = prefs.getString(KEY_ASSIGNMENTS, null) ?: return emptyMap()
-        return try {
-            val obj = JSONObject(raw)
-            val map = mutableMapOf<String, String>()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val v = obj.optString(k, CATEGORY_OTHER)
-                if (v.isNotBlank()) map[k] = v
-            }
-            map
-        } catch (_: Exception) {
-            emptyMap()
-        }
-    }
-
-    fun saveAssignments(assignments: Map<String, String>) {
-        val obj = JSONObject()
-        assignments.forEach { (k, v) -> obj.put(k, v) }
-        prefs.edit().putString(KEY_ASSIGNMENTS, obj.toString()).apply()
-    }
-
-    fun setApkCategory(apkId: String, category: String) {
-        val map = getAssignments().toMutableMap()
-        if (category == CATEGORY_OTHER) {
-            map.remove(apkId)
-        } else {
-            map[apkId] = category
-        }
-        saveAssignments(map)
-    }
-
-    fun setApksCategory(apkIds: Collection<String>, category: String) {
-        val map = getAssignments().toMutableMap()
-        apkIds.forEach { id ->
-            if (category == CATEGORY_OTHER) {
-                map.remove(id)
-            } else {
-                map[id] = category
-            }
-        }
-        saveAssignments(map)
-    }
-
-    fun migrateAssignmentKey(oldId: String, newId: String) {
-        if (oldId == newId) return
-        val map = getAssignments().toMutableMap()
-        val existing = map.remove(oldId)
-        if (existing != null) {
-            map[newId] = existing
-            saveAssignments(map)
-        }
-    }
-
-    fun removeAssignment(apkId: String) {
-        val map = getAssignments().toMutableMap()
-        if (map.remove(apkId) != null) {
-            saveAssignments(map)
-        }
+    fun setSelectedFilter(filter: ApkFilter) {
+        prefs.edit().putString(KEY_SELECTED_FILTER, filter.name).apply()
     }
 
     fun getImportedUris(): Set<String> {
@@ -236,19 +97,11 @@ class ApkStore(context: Context) {
         val raw = prefs.getString(KEY_CACHED_APKS, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            val assignments = getAssignments()
-            val validCategories = getCategories().toSet()
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val id = o.optString("id")
                     if (id.isBlank()) continue
-                    val assigned = assignments[id]
-                        ?.takeIf { it == CATEGORY_OTHER || it in validCategories }
-                        ?: o.optString("category", CATEGORY_OTHER)
-                            .takeIf { it == CATEGORY_OTHER || it in validCategories }
-                        ?: CATEGORY_OTHER
-
                     add(
                         ApkItem(
                             id = id,
@@ -267,7 +120,7 @@ class ApkStore(context: Context) {
                             source = runCatching {
                                 ApkSource.valueOf(o.optString("source", ApkSource.STORAGE.name))
                             }.getOrDefault(ApkSource.STORAGE),
-                            category = assigned,
+                            folderName = o.optString("folderName", "Storage").ifBlank { "Storage" },
                             installStatus = runCatching {
                                 InstallStatus.valueOf(
                                     o.optString("installStatus", InstallStatus.NOT_INSTALLED.name)
@@ -279,6 +132,7 @@ class ApkStore(context: Context) {
                             } else {
                                 null
                             },
+                            isDuplicate = o.optBoolean("isDuplicate", false),
                             isCorrupt = o.optBoolean("isCorrupt", false)
                         )
                     )
@@ -307,12 +161,13 @@ class ApkStore(context: Context) {
                 put("contentUri", item.contentUri ?: "")
                 put("mediaStoreId", item.mediaStoreId)
                 put("source", item.source.name)
-                put("category", item.category)
+                put("folderName", item.folderName)
                 put("installStatus", item.installStatus.name)
                 put("installedVersionName", item.installedVersionName ?: "")
                 if (item.installedVersionCode != null) {
                     put("installedVersionCode", item.installedVersionCode)
                 }
+                put("isDuplicate", item.isDuplicate)
                 put("isCorrupt", item.isCorrupt)
             }
             arr.put(o)

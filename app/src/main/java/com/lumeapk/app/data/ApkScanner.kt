@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.graphics.drawable.Drawable
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -17,17 +18,22 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.LruCache
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import com.lumeapk.app.model.ApkFormatters
+import com.lumeapk.app.model.ApkInspectionDetails
 import com.lumeapk.app.model.ApkItem
 import com.lumeapk.app.model.ApkSource
 import com.lumeapk.app.model.InstallStatus
+import com.lumeapk.app.model.SignatureMatch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 sealed class DeleteResult {
     data object Deleted : DeleteResult()
@@ -71,21 +77,10 @@ object ApkScanner {
         withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val installedPackages = loadInstalledPackages(pm)
-            val assignments = store.getAssignments()
-            val validCategories = store.getCategories().toSet()
 
             val discovered = LinkedHashMap<String, ApkItem>()
             val seenPaths = HashSet<String>()
             val seenNameSize = HashSet<String>()
-
-            fun resolveCategory(id: String): String {
-                val cat = assignments[id] ?: ApkStore.CATEGORY_OTHER
-                return if (cat == ApkStore.CATEGORY_OTHER || cat in validCategories) {
-                    cat
-                } else {
-                    ApkStore.CATEGORY_OTHER
-                }
-            }
 
             // 1. Directory walk when storage access is granted
             if (hasFullStorageAccess(context)) {
@@ -103,7 +98,6 @@ object ApkScanner {
                             contentUri = null,
                             mediaStoreId = -1L,
                             source = ApkSource.STORAGE,
-                            category = resolveCategory(canonical),
                             installedPackages = installedPackages
                         )
                         discovered[item.id] = item
@@ -112,23 +106,21 @@ object ApkScanner {
             }
 
             // 2. Fast MediaStore.Files query
-            scanMediaStore(context, pm, installedPackages, seenPaths, seenNameSize, ::resolveCategory)
+            scanMediaStore(context, pm, installedPackages, seenPaths, seenNameSize)
                 .forEach { item ->
                     if (!discovered.containsKey(item.id)) {
                         discovered[item.id] = item
                     }
                 }
 
-            // 3. Imported SAF URIs
-            val importedUris = store.getImportedUris()
-            for (uriStr in importedUris) {
+            // 3. Previously opened / imported SAF URIs if still readable
+            for (uriStr in store.getImportedUris()) {
                 val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: continue
                 val parsed = parseSafUri(
                     context = context,
                     pm = pm,
                     uri = uri,
-                    installedPackages = installedPackages,
-                    category = resolveCategory(uriStr)
+                    installedPackages = installedPackages
                 )
                 if (parsed != null) {
                     val sig = "${parsed.fileName.lowercase()}_${parsed.fileSize}"
@@ -138,53 +130,42 @@ object ApkScanner {
                 }
             }
 
-            // Clear parse temp files after scan
             cleanupTempDir(File(context.cacheDir, "parse_temp"))
 
-            val result = discovered.values.sortedByDescending { it.lastModified }
-            store.saveCachedApks(result)
-            result
+            val marked = markDuplicates(discovered.values.sortedByDescending { it.lastModified })
+            store.saveCachedApks(marked)
+            marked
         }
 
-    suspend fun importSafUris(
-        context: Context,
-        store: ApkStore,
-        uris: List<Uri>
-    ): Int = withContext(Dispatchers.IO) {
-        var addedCount = 0
-        for (uri in uris) {
-            val name = queryDisplayName(context, uri) ?: uri.lastPathSegment ?: ""
-            if (!name.endsWith(".apk", ignoreCase = true)) {
-                // Verify APK magic header ("PK") if filename doesn't end with .apk
-                if (!looksLikeApk(context, uri)) continue
+    fun markDuplicates(items: List<ApkItem>): List<ApkItem> {
+        val duplicateIds = HashSet<String>()
+        items.filter { it.packageName.isNotBlank() }
+            .groupBy { it.packageName }
+            .values
+            .forEach { group ->
+                if (group.size > 1) {
+                    val ordered = group.sortedWith(
+                        compareByDescending<ApkItem> { it.versionCode }
+                            .thenByDescending { it.lastModified }
+                    )
+                    // First one is the newest/primary copy; remaining copies are older or duplicates
+                    ordered.drop(1).forEach { duplicateIds.add(it.id) }
+                }
             }
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: SecurityException) {
-                // Some providers don't support persistable permissions; still add if readable
-            }
-            val uriStr = uri.toString()
-            if (uriStr !in store.getImportedUris()) {
-                store.addImportedUri(uriStr)
-                addedCount++
-            }
+
+        return items.map { item ->
+            val dup = item.id in duplicateIds
+            if (item.isDuplicate == dup) item else item.copy(isDuplicate = dup)
         }
-        addedCount
     }
 
     suspend fun parseSingleUriForView(
         context: Context,
-        store: ApkStore,
         uri: Uri
     ): ApkItem? = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val installed = loadInstalledPackages(pm)
-        val uriStr = uri.toString()
-        val existingCat = store.getAssignments()[uriStr] ?: ApkStore.CATEGORY_OTHER
-        val item = parseSafUri(context, pm, uri, installed, existingCat)
+        val item = parseSafUri(context, pm, uri, installed)
         cleanupTempDir(File(context.cacheDir, "parse_temp"))
         item
     }
@@ -195,7 +176,7 @@ object ApkScanner {
     ): List<ApkItem> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val installed = loadInstalledPackages(pm)
-        items.map { item ->
+        val updated = items.map { item ->
             if (item.packageName.isBlank()) {
                 item
             } else {
@@ -211,6 +192,70 @@ object ApkScanner {
                 )
             }
         }
+        markDuplicates(updated)
+    }
+
+    suspend fun inspectApkDetails(
+        context: Context,
+        item: ApkItem
+    ): ApkInspectionDetails = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        var tempFile: File? = null
+        val archivePath = when {
+            item.filePath != null && File(item.filePath).canRead() -> item.filePath
+            item.contentUri != null -> {
+                val uri = runCatching { Uri.parse(item.contentUri) }.getOrNull()
+                if (uri != null) {
+                    tempFile = copyUriToTemp(context, uri, "parse_temp", item.fileName)
+                    tempFile?.absolutePath
+                } else null
+            }
+            else -> null
+        }
+
+        if (archivePath == null) {
+            return@withContext ApkInspectionDetails(
+                sha256Signature = "Unavailable",
+                signatureMatch = SignatureMatch.UNKNOWN,
+                permissions = emptyList()
+            )
+        }
+
+        val archiveInfo = getArchiveDetailedInfo(pm, archivePath)
+        tempFile?.delete()
+
+        val archiveDigests = extractCertSha256List(archiveInfo)
+        val primarySha = archiveDigests.firstOrNull() ?: "Unavailable"
+
+        val permissions = archiveInfo?.requestedPermissions
+            ?.map { perm -> perm.substringAfterLast('.') }
+            ?.distinct()
+            ?.sorted()
+            ?: emptyList()
+
+        val sigMatch = if (item.packageName.isBlank() ||
+            item.installStatus == InstallStatus.NOT_INSTALLED
+        ) {
+            SignatureMatch.NOT_INSTALLED
+        } else if (archiveDigests.isEmpty()) {
+            SignatureMatch.UNKNOWN
+        } else {
+            val installedInfo = getInstalledDetailedInfo(pm, item.packageName)
+            val installedDigests = extractCertSha256List(installedInfo)
+            if (installedDigests.isEmpty()) {
+                SignatureMatch.UNKNOWN
+            } else if (archiveDigests.any { it in installedDigests }) {
+                SignatureMatch.MATCH
+            } else {
+                SignatureMatch.MISMATCH
+            }
+        }
+
+        ApkInspectionDetails(
+            sha256Signature = primarySha,
+            signatureMatch = sigMatch,
+            permissions = permissions
+        )
     }
 
     suspend fun loadIconForItem(context: Context, item: ApkItem): Drawable? =
@@ -285,6 +330,22 @@ object ApkScanner {
             }
         }
 
+    fun createLaunchAppIntent(context: Context, packageName: String): Intent? {
+        if (packageName.isBlank()) return null
+        return context.packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun createAppInfoIntent(packageName: String): Intent {
+        return Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$packageName")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
     suspend fun renameApk(
         context: Context,
         store: ApkStore,
@@ -319,7 +380,6 @@ object ApkScanner {
                         null,
                         null
                     )
-                    store.migrateAssignmentKey(item.id, newCanonical)
                     return@withContext item.copy(
                         id = newCanonical,
                         fileName = newFile.name,
@@ -333,7 +393,6 @@ object ApkScanner {
         val uriStr = item.contentUri ?: return@withContext null
         val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return@withContext null
 
-        // Try DocumentsContract rename first for SAF
         if (item.source == ApkSource.SAF) {
             val renamedUri = runCatching {
                 DocumentsContract.renameDocument(context.contentResolver, uri, targetName)
@@ -343,7 +402,6 @@ object ApkScanner {
                 if (newUriStr != uriStr) {
                     store.removeImportedUri(uriStr)
                     store.addImportedUri(newUriStr)
-                    store.migrateAssignmentKey(item.id, newUriStr)
                 }
                 return@withContext item.copy(
                     id = newUriStr,
@@ -353,7 +411,6 @@ object ApkScanner {
             }
         }
 
-        // Try MediaStore DISPLAY_NAME update
         if (item.mediaStoreId > 0L) {
             val values = ContentValues().apply {
                 put(MediaStore.Files.FileColumns.DISPLAY_NAME, targetName)
@@ -374,12 +431,11 @@ object ApkScanner {
         store: ApkStore,
         item: ApkItem
     ): DeleteResult = withContext(Dispatchers.IO) {
-        // 1. Try direct file deletion if filePath exists
         val path = item.filePath
         if (path != null) {
             val file = File(path)
             if (!file.exists()) {
-                cleanupAfterDelete(context, store, item)
+                cleanupAfterDelete(store, item)
                 return@withContext DeleteResult.Deleted
             }
             if (file.delete()) {
@@ -392,12 +448,11 @@ object ApkScanner {
                 } else {
                     MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
                 }
-                cleanupAfterDelete(context, store, item)
+                cleanupAfterDelete(store, item)
                 return@withContext DeleteResult.Deleted
             }
         }
 
-        // 2. Try MediaStore / SAF ContentResolver delete
         val uriStr = item.contentUri
         if (uriStr != null) {
             val uri = runCatching { Uri.parse(uriStr) }.getOrNull()
@@ -415,7 +470,7 @@ object ApkScanner {
                     }
 
                     if (deletedRows > 0) {
-                        cleanupAfterDelete(context, store, item)
+                        cleanupAfterDelete(store, item)
                         return@withContext DeleteResult.Deleted
                     }
                 } catch (sec: SecurityException) {
@@ -431,18 +486,16 @@ object ApkScanner {
             }
         }
 
-        // 3. If it's an imported SAF link whose backing provider cannot delete, remove link cleanly
         if (item.source == ApkSource.SAF) {
-            cleanupAfterDelete(context, store, item)
+            cleanupAfterDelete(store, item)
             return@withContext DeleteResult.Deleted
         }
 
         DeleteResult.Failed("Permission required to delete ${item.fileName}")
     }
 
-    fun cleanupAfterDelete(context: Context, store: ApkStore, item: ApkItem) {
+    private fun cleanupAfterDelete(store: ApkStore, item: ApkItem) {
         iconCache.remove(iconCacheKey(item))
-        store.removeAssignment(item.id)
         item.contentUri?.let { store.removeImportedUri(it) }
         if (item.source == ApkSource.SAF) {
             store.removeImportedUri(item.id)
@@ -456,7 +509,6 @@ object ApkScanner {
         if (primary != null && primary.exists() && primary.canRead()) {
             roots.add(primary)
         }
-        // Also discover secondary/SD storage volumes if mounted
         context.getExternalFilesDirs(null).forEach { appDir ->
             val path = appDir?.absolutePath ?: return@forEach
             val idx = path.indexOf("/Android/data/")
@@ -489,8 +541,7 @@ object ApkScanner {
         pm: PackageManager,
         installedPackages: Map<String, Pair<String?, Long>>,
         seenPaths: MutableSet<String>,
-        seenNameSize: MutableSet<String>,
-        resolveCategory: (String) -> String
+        seenNameSize: MutableSet<String>
     ): List<ApkItem> {
         val results = mutableListOf<ApkItem>()
         val collection = MediaStore.Files.getContentUri("external")
@@ -552,7 +603,6 @@ object ApkScanner {
                                         contentUri = contentUri.toString(),
                                         mediaStoreId = msId,
                                         source = ApkSource.MEDIA_STORE,
-                                        category = resolveCategory(canonical),
                                         installedPackages = installedPackages
                                     )
                                 )
@@ -575,7 +625,6 @@ object ApkScanner {
                             contentUri = uriId,
                             mediaStoreId = msId,
                             source = ApkSource.MEDIA_STORE,
-                            category = resolveCategory(uriId),
                             installedPackages = installedPackages,
                             overrideFileName = fileName,
                             overrideSize = size,
@@ -600,7 +649,7 @@ object ApkScanner {
                             contentUri = uriId,
                             mediaStoreId = msId,
                             source = ApkSource.MEDIA_STORE,
-                            category = resolveCategory(uriId),
+                            folderName = ApkFormatters.extractFolderName(rawPath, ApkSource.MEDIA_STORE),
                             installStatus = InstallStatus.NOT_INSTALLED,
                             isCorrupt = true
                         )
@@ -616,8 +665,7 @@ object ApkScanner {
         context: Context,
         pm: PackageManager,
         uri: Uri,
-        installedPackages: Map<String, Pair<String?, Long>>,
-        category: String
+        installedPackages: Map<String, Pair<String?, Long>>
     ): ApkItem? {
         val uriStr = uri.toString()
         val displayName = queryDisplayName(context, uri)
@@ -630,7 +678,6 @@ object ApkScanner {
             "$displayName.apk"
         }
 
-        // Handle file:// URI directly if accessible
         if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
             val f = File(uri.path!!)
             if (f.exists() && f.canRead()) {
@@ -642,7 +689,6 @@ object ApkScanner {
                     contentUri = uriStr,
                     mediaStoreId = -1L,
                     source = ApkSource.SAF,
-                    category = category,
                     installedPackages = installedPackages
                 )
             }
@@ -657,7 +703,6 @@ object ApkScanner {
             contentUri = uriStr,
             mediaStoreId = -1L,
             source = ApkSource.SAF,
-            category = category,
             installedPackages = installedPackages,
             overrideFileName = fileName,
             overrideSize = actualSize,
@@ -675,7 +720,6 @@ object ApkScanner {
         contentUri: String?,
         mediaStoreId: Long,
         source: ApkSource,
-        category: String,
         installedPackages: Map<String, Pair<String?, Long>>,
         overrideFileName: String? = null,
         overrideSize: Long? = null,
@@ -685,6 +729,7 @@ object ApkScanner {
         val fileName = overrideFileName ?: file.name
         val size = overrideSize ?: file.length()
         val lastModified = overrideModified ?: file.lastModified()
+        val folderName = ApkFormatters.extractFolderName(overridePath, source)
         val pkgInfo = getArchivePackageInfo(pm, file.absolutePath)
 
         if (pkgInfo == null) {
@@ -703,7 +748,7 @@ object ApkScanner {
                 contentUri = contentUri,
                 mediaStoreId = mediaStoreId,
                 source = source,
-                category = category,
+                folderName = folderName,
                 installStatus = InstallStatus.NOT_INSTALLED,
                 isCorrupt = true
             )
@@ -753,7 +798,7 @@ object ApkScanner {
             contentUri = contentUri,
             mediaStoreId = mediaStoreId,
             source = source,
-            category = category,
+            folderName = folderName,
             installStatus = status,
             installedVersionName = instVerName,
             installedVersionCode = instVerCode,
@@ -802,15 +847,65 @@ object ApkScanner {
     private fun getArchivePackageInfo(pm: PackageManager, archivePath: String): PackageInfo? {
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(
-                    archivePath,
-                    PackageManager.PackageInfoFlags.of(0L)
-                )
+                pm.getPackageArchiveInfo(archivePath, PackageManager.PackageInfoFlags.of(0L))
             } else {
                 @Suppress("DEPRECATION")
                 pm.getPackageArchiveInfo(archivePath, 0)
             }
         }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getArchiveDetailedInfo(pm: PackageManager, archivePath: String): PackageInfo? {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_PERMISSIONS or PackageManager.GET_SIGNATURES
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(archivePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                pm.getPackageArchiveInfo(archivePath, flags)
+            }
+        }.getOrNull()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledDetailedInfo(pm: PackageManager, packageName: String): PackageInfo? {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                pm.getPackageInfo(packageName, flags)
+            }
+        }.getOrNull()
+    }
+
+    private fun extractCertSha256List(pkgInfo: PackageInfo?): List<String> {
+        if (pkgInfo == null) return emptyList()
+        val signatures: Array<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo
+            when {
+                signingInfo == null -> emptyArray()
+                signingInfo.hasMultipleSigners() -> signingInfo.apkContentsSigners
+                else -> signingInfo.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures ?: emptyArray()
+        }
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            val digest = md.digest(sig.toByteArray())
+            digest.joinToString(":") { b -> "%02X".format(b) }
+        }
     }
 
     private fun resolveReadableFileForSharing(
@@ -896,15 +991,5 @@ object ApkScanner {
                 } else 0L
             } ?: 0L
         }.getOrDefault(0L)
-    }
-
-    private fun looksLikeApk(context: Context, uri: Uri): Boolean {
-        return runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                val header = ByteArray(2)
-                val read = stream.read(header)
-                read == 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()
-            } ?: false
-        }.getOrDefault(false)
     }
 }

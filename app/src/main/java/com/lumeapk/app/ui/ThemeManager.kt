@@ -3,6 +3,7 @@ package com.lumeapk.app.ui
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -12,6 +13,7 @@ import android.os.VibratorManager
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import com.lumeapk.app.data.ApkStore
+import com.lumeapk.app.model.ThemeMode
 
 data class GlassPalette(
     val isDark: Boolean,
@@ -312,9 +314,19 @@ object ThemeManager {
     private var currentAmbientColors: IntArray? = null
     private var ambientAnimator: ValueAnimator? = null
 
-    fun currentPalette(store: ApkStore): GlassPalette {
+    fun isSystemDarkMode(context: Context): Boolean {
+        val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return nightMask == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    fun currentPalette(context: Context, store: ApkStore): GlassPalette {
         val theme = themes.firstOrNull { it.id == store.getThemeId() } ?: themes.first()
-        return if (store.isNightMode()) theme.dark else theme.light
+        val useDark = when (store.getThemeMode()) {
+            ThemeMode.AUTO -> isSystemDarkMode(context)
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+        return if (useDark) theme.dark else theme.light
     }
 
     fun currentTheme(store: ApkStore): LumeTheme {

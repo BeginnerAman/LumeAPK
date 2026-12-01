@@ -1,5 +1,6 @@
 package com.lumeapk.app.model
 
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -9,6 +10,32 @@ enum class ApkSource {
     STORAGE,
     MEDIA_STORE,
     SAF
+}
+
+enum class ThemeMode(val label: String) {
+    AUTO("Auto"),
+    LIGHT("Light"),
+    DARK("Dark");
+
+    companion object {
+        fun fromName(name: String?): ThemeMode {
+            return entries.firstOrNull { it.name == name } ?: AUTO
+        }
+    }
+}
+
+enum class ApkFilter(val label: String) {
+    ALL("All"),
+    UPDATES("Updates"),
+    NOT_INSTALLED("Not Installed"),
+    INSTALLED("Installed"),
+    OBSOLETE("Cleanable");
+
+    companion object {
+        fun fromName(name: String?): ApkFilter {
+            return entries.firstOrNull { it.name == name } ?: ALL
+        }
+    }
 }
 
 enum class InstallStatus {
@@ -32,6 +59,13 @@ enum class InstallStatus {
             UPDATE_AVAILABLE -> "Update"
             OLDER_VERSION -> "Install"
         }
+}
+
+enum class SignatureMatch(val label: String) {
+    UNKNOWN("Unavailable"),
+    NOT_INSTALLED("App not installed on device"),
+    MATCH("Matches installed app signature"),
+    MISMATCH("Different signature (uninstall existing app before installing)")
 }
 
 enum class SortOrder(val label: String) {
@@ -64,14 +98,20 @@ data class ApkItem(
     val contentUri: String?,
     val mediaStoreId: Long,
     val source: ApkSource,
-    val category: String = "Other",
+    val folderName: String = "Storage",
     val installStatus: InstallStatus = InstallStatus.NOT_INSTALLED,
     val installedVersionName: String? = null,
     val installedVersionCode: Long? = null,
+    val isDuplicate: Boolean = false,
     val isCorrupt: Boolean = false
 ) {
     val effectiveLabel: String
         get() = displayName.ifBlank { fileName.removeSuffix(".apk").removeSuffix(".APK") }
+
+    val isCleanable: Boolean
+        get() = isDuplicate ||
+            installStatus == InstallStatus.INSTALLED ||
+            installStatus == InstallStatus.OLDER_VERSION
 
     val shortVersionLine: String
         get() = buildString {
@@ -99,11 +139,15 @@ data class ApkItem(
         }
 }
 
-data class CategoryChip(
-    val name: String,
-    val count: Int = 0,
-    val isCustom: Boolean = false,
-    val isAddButton: Boolean = false
+data class ApkInspectionDetails(
+    val sha256Signature: String,
+    val signatureMatch: SignatureMatch,
+    val permissions: List<String>
+)
+
+data class FilterChipItem(
+    val filter: ApkFilter,
+    val count: Int
 )
 
 sealed class ApkListRow {
@@ -156,6 +200,22 @@ object ApkFormatters {
             now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
                 now.get(Calendar.MONTH) == target.get(Calendar.MONTH) -> "Earlier This Month"
             else -> monthYearFormat.get()?.format(Date(millis)) ?: "Earlier"
+        }
+    }
+
+    fun extractFolderName(filePath: String?, source: ApkSource): String {
+        if (filePath.isNullOrBlank()) {
+            return when (source) {
+                ApkSource.SAF -> "External"
+                ApkSource.MEDIA_STORE -> "MediaStore"
+                ApkSource.STORAGE -> "Storage"
+            }
+        }
+        val parent = File(filePath).parentFile?.name?.trim().orEmpty()
+        if (parent.isEmpty() || parent == "0") return "Internal Root"
+        return when {
+            parent.equals("Download", ignoreCase = true) -> "Downloads"
+            else -> parent
         }
     }
 }

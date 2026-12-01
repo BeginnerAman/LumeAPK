@@ -11,10 +11,10 @@
         android:layout_height="match_parent"
         android:orientation="vertical"
         android:paddingStart="16dp"
-        android:paddingEnd="16dp"
-        android:paddingTop="12dp">
+        android:paddingTop="12dp"
+        android:paddingEnd="16dp">
 
-        <!-- Top Header -->
+        <!-- Single-Row Aligned Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -26,56 +26,54 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:paddingEnd="8dp">
 
                 <LinearLayout
                     android:id="@+id/btnPersonalBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_glass_pill"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:paddingTop="5dp"
-                    android:paddingBottom="5dp">
-
-                    <ImageView
-                        android:id="@+id/ivBadgeIcon"
-                        android:layout_width="15dp"
-                        android:layout_height="15dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_sparkle" />
+                    android:orientation="horizontal">
 
                     <TextView
-                        android:id="@+id/tvBadgeTitle"
+                        android:id="@+id/tvHeaderTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
                         android:fontFamily="sans-serif-medium"
-                        android:text="@string/personal_badge"
-                        android:textSize="13sp"
+                        android:letterSpacing="-0.02"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:text="@string/app_name"
+                        android:textSize="25sp"
                         android:textStyle="bold" />
-                </LinearLayout>
 
-                <TextView
-                    android:id="@+id/tvHeaderTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="-0.02"
-                    android:text="@string/app_name"
-                    android:textSize="26sp"
-                    android:textStyle="bold" />
+                    <FrameLayout
+                        android:id="@+id/sparkleBadge"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="7dp"
+                        android:background="@drawable/bg_glass_pill">
+
+                        <ImageView
+                            android:id="@+id/ivBadgeIcon"
+                            android:layout_width="13dp"
+                            android:layout_height="13dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="About LumeAPK"
+                            android:src="@drawable/ic_sparkle" />
+                    </FrameLayout>
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="1dp"
+                    android:layout_marginTop="2dp"
+                    android:maxLines="1"
+                    android:singleLine="true"
                     android:text="0 APKs • 0 B"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -89,8 +87,8 @@
 
                 <FrameLayout
                     android:id="@+id/btnTheme"
-                    android:layout_width="38dp"
-                    android:layout_height="38dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
                     android:background="@drawable/bg_glass_pill"
                     android:clickable="true"
                     android:contentDescription="Theme"
@@ -98,8 +96,8 @@
 
                     <ImageView
                         android:id="@+id/ivTheme"
-                        android:layout_width="19dp"
-                        android:layout_height="19dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
                         android:layout_gravity="center"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_theme" />
@@ -107,9 +105,9 @@
 
                 <FrameLayout
                     android:id="@+id/btnRefresh"
-                    android:layout_width="38dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="6dp"
                     android:background="@drawable/bg_glass_pill"
                     android:clickable="true"
                     android:contentDescription="Refresh"
@@ -117,8 +115,8 @@
 
                     <ImageView
                         android:id="@+id/ivRefresh"
-                        android:layout_width="19dp"
-                        android:layout_height="19dp"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
                         android:layout_gravity="center"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_refresh" />
@@ -127,17 +125,19 @@
                 <TextView
                     android:id="@+id/btnSelectMode"
                     android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="8dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="6dp"
                     android:background="@drawable/bg_glass_pill"
                     android:clickable="true"
                     android:focusable="true"
                     android:fontFamily="sans-serif-medium"
                     android:gravity="center"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
+                    android:maxLines="1"
+                    android:paddingStart="13dp"
+                    android:paddingEnd="13dp"
+                    android:singleLine="true"
                     android:text="@string/select"
-                    android:textSize="13sp" />
+                    android:textSize="12.5sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -152,18 +152,18 @@
             <LinearLayout
                 android:id="@+id/searchContainer"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="40dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_glass_pill"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="12dp"
-                android:paddingEnd="12dp">
+                android:paddingEnd="10dp">
 
                 <ImageView
                     android:id="@+id/ivSearch"
-                    android:layout_width="17dp"
-                    android:layout_height="17dp"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_search" />
 
@@ -179,7 +179,7 @@
                     android:inputType="text"
                     android:maxLines="1"
                     android:singleLine="true"
-                    android:textSize="13.5sp" />
+                    android:textSize="13sp" />
 
                 <ImageView
                     android:id="@+id/btnClearSearch"
@@ -194,20 +194,20 @@
             <LinearLayout
                 android:id="@+id/btnDateGroup"
                 android:layout_width="wrap_content"
-                android:layout_height="42dp"
-                android:layout_marginStart="8dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="7dp"
                 android:background="@drawable/bg_glass_pill"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp">
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp">
 
                 <ImageView
                     android:id="@+id/ivDateGroup"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_calendar" />
 
@@ -217,27 +217,29 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="5dp"
                     android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:singleLine="true"
                     android:text="@string/dates"
-                    android:textSize="12.5sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/btnSort"
                 android:layout_width="wrap_content"
-                android:layout_height="42dp"
-                android:layout_marginStart="8dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="7dp"
                 android:background="@drawable/bg_glass_pill"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:paddingStart="11dp"
-                android:paddingEnd="11dp">
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp">
 
                 <ImageView
                     android:id="@+id/ivSort"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="15dp"
+                    android:layout_height="15dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_sort" />
 
@@ -247,14 +249,16 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="5dp"
                     android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:singleLine="true"
                     android:text="@string/sort"
-                    android:textSize="12.5sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Category Chips -->
+        <!-- Smart Status Filter Pills (All, Updates, Not Installed, Installed, Cleanable) -->
         <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/rvCategories"
+            android:id="@+id/rvFilters"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:clipToPadding="false"
@@ -271,8 +275,8 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="14dp"
-            android:paddingEnd="14dp"
             android:paddingTop="12dp"
+            android:paddingEnd="14dp"
             android:paddingBottom="12dp"
             android:visibility="gone">
 
@@ -325,6 +329,61 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Cleanable APKs Banner (shown on Cleanable filter) -->
+        <LinearLayout
+            android:id="@+id/cleanBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_glass_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvCleanTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="Reclaim Storage"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvCleanDesc"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Already installed or duplicate APK installers"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnCleanAll"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingStart="13dp"
+                android:paddingEnd="13dp"
+                android:text="@string/clean_all"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- APK RecyclerView & Empty State -->
         <FrameLayout
             android:layout_width="match_parent"
@@ -336,7 +395,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingBottom="92dp" />
+                android:paddingBottom="24dp" />
 
             <LinearLayout
                 android:id="@+id/emptyState"
@@ -347,7 +406,7 @@
                 android:orientation="vertical"
                 android:paddingStart="32dp"
                 android:paddingEnd="32dp"
-                android:paddingBottom="56dp"
+                android:paddingBottom="40dp"
                 android:visibility="gone">
 
                 <FrameLayout
@@ -387,43 +446,7 @@
         </FrameLayout>
     </LinearLayout>
 
-    <!-- Floating Add APK Pill -->
-    <LinearLayout
-        android:id="@+id/fabAddApk"
-        android:layout_width="wrap_content"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="20dp"
-        android:layout_marginBottom="20dp"
-        android:background="@drawable/bg_glass_fab"
-        android:clickable="true"
-        android:elevation="6dp"
-        android:focusable="true"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="18dp"
-        android:paddingEnd="18dp">
-
-        <ImageView
-            android:id="@+id/ivFabAdd"
-            android:layout_width="19dp"
-            android:layout_height="19dp"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_add" />
-
-        <TextView
-            android:id="@+id/tvFabLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="@string/add_apk"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Multi-Select Floating Action Bar -->
+    <!-- Multi-Select Floating Action Bar (Install + Delete) -->
     <LinearLayout
         android:id="@+id/selectionBar"
         android:layout_width="match_parent"
@@ -437,8 +460,8 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="14dp"
-        android:paddingEnd="14dp"
         android:paddingTop="10dp"
+        android:paddingEnd="14dp"
         android:paddingBottom="10dp"
         android:visibility="gone">
 
@@ -448,8 +471,10 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:singleLine="true"
             android:text="0 selected"
-            android:textSize="14sp"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -461,38 +486,39 @@
             android:focusable="true"
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
-            android:paddingStart="13dp"
-            android:paddingEnd="13dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="@string/all"
             android:textSize="12.5sp" />
 
         <TextView
-            android:id="@+id/btnBulkMove"
+            android:id="@+id/btnBulkInstall"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/bg_glass_pill"
+            android:layout_marginStart="7dp"
+            android:background="@drawable/bg_glass_chip_active"
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:paddingStart="13dp"
             android:paddingEnd="13dp"
-            android:text="@string/move"
+            android:text="@string/install"
+            android:textColor="#FFFFFF"
             android:textSize="12.5sp" />
 
         <TextView
             android:id="@+id/btnBulkDelete"
             android:layout_width="wrap_content"
             android:layout_height="36dp"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="7dp"
             android:background="@drawable/bg_glass_pill"
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
-            android:paddingStart="13dp"
-            android:paddingEnd="13dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:text="@string/delete"
             android:textColor="@color/lume_destructive"
             android:textSize="12.5sp" />

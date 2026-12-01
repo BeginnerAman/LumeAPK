@@ -7,24 +7,24 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.lumeapk.app.databinding.ItemCategoryChipBinding
-import com.lumeapk.app.model.CategoryChip
+import com.lumeapk.app.model.ApkFilter
+import com.lumeapk.app.model.FilterChipItem
 
-class CategoryChipAdapter(
-    private val onChipClick: (CategoryChip) -> Unit,
-    private val onChipLongPress: (CategoryChip) -> Unit
-) : RecyclerView.Adapter<CategoryChipAdapter.ChipViewHolder>() {
+class FilterChipAdapter(
+    private val onFilterClick: (ApkFilter) -> Unit
+) : RecyclerView.Adapter<FilterChipAdapter.ChipViewHolder>() {
 
-    private var chips: List<CategoryChip> = emptyList()
-    private var selectedName: String = "All"
+    private var chips: List<FilterChipItem> = emptyList()
+    private var selectedFilter: ApkFilter = ApkFilter.ALL
     private var palette: GlassPalette? = null
 
     fun submit(
-        newChips: List<CategoryChip>,
-        selectedCategory: String,
+        newChips: List<FilterChipItem>,
+        selected: ApkFilter,
         glassPalette: GlassPalette
     ) {
         chips = newChips
-        selectedName = selectedCategory
+        selectedFilter = selected
         palette = glassPalette
         notifyDataSetChanged()
     }
@@ -48,18 +48,17 @@ class CategoryChipAdapter(
         private val binding: ItemCategoryChipBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(chip: CategoryChip) {
+        fun bind(chip: FilterChipItem) {
             val pal = palette ?: return
-            val isSelected = !chip.isAddButton &&
-                chip.name.equals(selectedName, ignoreCase = true)
+            val isSelected = chip.filter == selectedFilter
 
-            binding.tvChipTitle.text = if (chip.isAddButton) "+ New" else chip.name
+            binding.tvChipTitle.text = chip.filter.label
             binding.tvChipTitle.setTypeface(
                 binding.tvChipTitle.typeface,
-                if (isSelected || chip.isAddButton) Typeface.BOLD else Typeface.NORMAL
+                if (isSelected) Typeface.BOLD else Typeface.NORMAL
             )
 
-            if (!chip.isAddButton && chip.count > 0) {
+            if (chip.count > 0) {
                 binding.tvChipCount.visibility = View.VISIBLE
                 binding.tvChipCount.text = chip.count.toString()
             } else {
@@ -74,21 +73,11 @@ class CategoryChipAdapter(
             } else {
                 binding.chipContainer.background =
                     ThemeManager.createChipInactiveDrawable(binding.root.context, pal)
-                binding.tvChipTitle.setTextColor(
-                    if (chip.isAddButton) pal.accent else pal.textPrimary
-                )
+                binding.tvChipTitle.setTextColor(pal.textPrimary)
                 binding.tvChipCount.setTextColor(pal.textSecondary)
             }
 
-            binding.chipContainer.setOnClickListener { onChipClick(chip) }
-            binding.chipContainer.setOnLongClickListener {
-                if (chip.isCustom && !chip.isAddButton) {
-                    onChipLongPress(chip)
-                    true
-                } else {
-                    false
-                }
-            }
+            binding.chipContainer.setOnClickListener { onFilterClick(chip.filter) }
         }
     }
 }

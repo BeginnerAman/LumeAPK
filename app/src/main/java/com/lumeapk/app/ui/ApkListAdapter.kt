@@ -130,9 +130,20 @@ class ApkListAdapter(
             binding.tvMeta.text = item.shortVersionLine
             binding.tvMeta.setTextColor(pal.textSecondary)
 
-            binding.tvCategoryBadge.text = item.category
-            binding.tvCategoryBadge.background = ThemeManager.createTagDrawable(ctx, pal.accentSoft)
-            binding.tvCategoryBadge.setTextColor(pal.accent)
+            // Folder badge
+            binding.tvFolderBadge.text = item.folderName
+            binding.tvFolderBadge.background = ThemeManager.createTagDrawable(ctx, pal.accentSoft)
+            binding.tvFolderBadge.setTextColor(pal.accent)
+
+            // Duplicate / older copy badge
+            if (item.isDuplicate) {
+                binding.tvDuplicateBadge.visibility = View.VISIBLE
+                binding.tvDuplicateBadge.background =
+                    ThemeManager.createTagDrawable(ctx, pal.statusOlderBg)
+                binding.tvDuplicateBadge.setTextColor(pal.statusOlderFg)
+            } else {
+                binding.tvDuplicateBadge.visibility = View.GONE
+            }
 
             // Install status pill
             val (statusBg, statusFg) = when (item.installStatus) {
@@ -145,7 +156,7 @@ class ApkListAdapter(
             binding.tvInstallStatus.background = ThemeManager.createTagDrawable(ctx, statusBg)
             binding.tvInstallStatus.setTextColor(statusFg)
 
-            // Quick Install button & More button
+            // Quick Install & More buttons
             if (selectionMode) {
                 binding.btnQuickInstall.visibility = View.GONE
                 binding.btnMore.visibility = View.GONE

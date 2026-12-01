@@ -31,16 +31,18 @@ import com.lumeapk.app.data.ApkScanner
 import com.lumeapk.app.data.ApkStore
 import com.lumeapk.app.data.DeleteResult
 import com.lumeapk.app.databinding.ActivityMainBinding
+import com.lumeapk.app.model.ApkFilter
 import com.lumeapk.app.model.ApkFormatters
 import com.lumeapk.app.model.ApkItem
 import com.lumeapk.app.model.ApkListRow
-import com.lumeapk.app.model.CategoryChip
+import com.lumeapk.app.model.FilterChipItem
+import com.lumeapk.app.model.InstallStatus
 import com.lumeapk.app.model.SortOrder
 import com.lumeapk.app.ui.ApkListAdapter
-import com.lumeapk.app.ui.CategoryChipAdapter
+import com.lumeapk.app.ui.FilterChipAdapter
 import com.lumeapk.app.ui.GlassDialogs
-import com.lumeapk.app.ui.GlassPalette
 import com.lumeapk.app.ui.ThemeManager
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -48,12 +50,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var store: ApkStore
     private lateinit var apkAdapter: ApkListAdapter
-    private lateinit var categoryAdapter: CategoryChipAdapter
+    private lateinit var filterAdapter: FilterChipAdapter
 
     private var allApks: List<ApkItem> = emptyList()
     private var visibleApks: List<ApkItem> = emptyList()
     private var searchQuery: String = ""
-    private var selectedCategory: String = ApkStore.CATEGORY_ALL
+    private var selectedFilter: ApkFilter = ApkFilter.ALL
     private var sortOrder: SortOrder = SortOrder.NEWEST
     private var dateGroupingEnabled: Boolean = true
 
@@ -61,6 +63,9 @@ class MainActivity : AppCompatActivity() {
     private val selectedIds = LinkedHashSet<String>()
 
     private var pendingInstallItem: ApkItem? = null
+    private val pendingBatchInstallQueue = ArrayDeque<ApkItem>()
+    private var isBatchInstalling = false
+
     private val pendingDeleteQueue = ArrayDeque<ApkItem>()
     private var currentDeleteCandidate: ApkItem? = null
     private var deletedInBatchCount = 0
@@ -70,7 +75,6 @@ class MainActivity : AppCompatActivity() {
     private var baseMainPadTop = 0
     private var baseMainPadLeft = 0
     private var baseMainPadRight = 0
-    private var baseFabMarginBottom = 0
     private var baseSelBarMarginBottom = 0
 
     private val storagePermissionLauncher = registerForActivityResult(
@@ -91,30 +95,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val openApksLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
-        if (uris.isNotEmpty()) {
-            lifecycleScope.launch {
-                val added = ApkScanner.importSafUris(this@MainActivity, store, uris)
-                if (added > 0) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Imported $added APK${if (added > 1) "s" else ""}",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    refreshApks(showToast = false)
-                } else {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "No new .apk files imported",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-    }
-
     private val unknownSourcesLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -123,7 +103,22 @@ class MainActivity : AppCompatActivity() {
         if (pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.canRequestPackageInstalls()
         ) {
-            installApk(pending)
+            if (isBatchInstalling) {
+                launchSingleQueuedInstall(pending)
+            } else {
+                installApk(pending)
+            }
+        } else {
+            isBatchInstalling = false
+            pendingBatchInstallQueue.clear()
+        }
+    }
+
+    private val batchInstallLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (isBatchInstalling) {
+            processNextBatchInstall()
         }
     }
 
@@ -152,7 +147,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         store = ApkStore(this)
-        selectedCategory = store.getSelectedCategory()
+        selectedFilter = store.getSelectedFilter()
         sortOrder = store.getSortOrder()
         dateGroupingEnabled = store.isDateGroupingEnabled()
 
@@ -171,7 +166,7 @@ class MainActivity : AppCompatActivity() {
         // Background device scan
         refreshApks(showToast = false)
 
-        // Handle incoming ACTION_VIEW .apk intent if launched externally
+        // Handle incoming ACTION_VIEW .apk intent if opened from file manager/browser
         handleIncomingIntent(intent)
     }
 
@@ -184,14 +179,15 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updatePermissionBanner()
+        applyCurrentTheme(animate = false)
         if (allApks.isNotEmpty()) {
             lifecycleScope.launch {
                 val updated = ApkScanner.refreshInstallStatuses(this@MainActivity, allApks)
                 if (updated != allApks) {
                     allApks = updated
                     store.saveCachedApks(updated)
-                    rebuildUi()
                 }
+                rebuildUi()
             }
         }
     }
@@ -200,7 +196,6 @@ class MainActivity : AppCompatActivity() {
         baseMainPadTop = binding.mainContent.paddingTop
         baseMainPadLeft = binding.mainContent.paddingLeft
         baseMainPadRight = binding.mainContent.paddingRight
-        baseFabMarginBottom = ThemeManager.dp(this, 20f)
         baseSelBarMarginBottom = ThemeManager.dp(this, 18f)
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootAmbient) { _, insets ->
@@ -213,74 +208,27 @@ class MainActivity : AppCompatActivity() {
                 baseMainPadRight + bars.right,
                 0
             )
-            (binding.fabAddApk.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
-                lp.bottomMargin = baseFabMarginBottom + bars.bottom
-                lp.marginEnd = ThemeManager.dp(this, 20f) + bars.right
-                binding.fabAddApk.layoutParams = lp
-            }
             (binding.selectionBar.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
                 lp.bottomMargin = baseSelBarMarginBottom + bars.bottom
                 lp.leftMargin = ThemeManager.dp(this, 16f) + bars.left
                 lp.rightMargin = ThemeManager.dp(this, 16f) + bars.right
                 binding.selectionBar.layoutParams = lp
             }
-            binding.rvApks.setPadding(
-                0,
-                0,
-                0,
-                ThemeManager.dp(this, 96f) + bars.bottom
-            )
+            val bottomListPad = if (isSelectionMode) ThemeManager.dp(this, 90f) else ThemeManager.dp(this, 24f)
+            binding.rvApks.setPadding(0, 0, 0, bottomListPad + bars.bottom)
             insets
         }
     }
 
     private fun setupRecyclerViews() {
-        categoryAdapter = CategoryChipAdapter(
-            onChipClick = { chip ->
-                if (chip.isAddButton) {
-                    GlassDialogs.showNewCategoryDialog(
-                        this,
-                        ThemeManager.currentPalette(store)
-                    ) { name ->
-                        if (store.addCategory(name)) {
-                            selectedCategory = name
-                            store.setSelectedCategory(name)
-                            rebuildUi()
-                        } else {
-                            Toast.makeText(this, "Category already exists", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                } else {
-                    selectedCategory = chip.name
-                    store.setSelectedCategory(chip.name)
-                    rebuildUi()
-                }
-            },
-            onChipLongPress = { chip ->
-                if (chip.isCustom) {
-                    GlassDialogs.showDeleteCategoryConfirmDialog(
-                        this,
-                        ThemeManager.currentPalette(store),
-                        chip.name
-                    ) {
-                        store.deleteCategory(chip.name)
-                        allApks = allApks.map {
-                            if (it.category.equals(chip.name, ignoreCase = true)) {
-                                it.copy(category = ApkStore.CATEGORY_OTHER)
-                            } else {
-                                it
-                            }
-                        }
-                        selectedCategory = store.getSelectedCategory()
-                        store.saveCachedApks(allApks)
-                        rebuildUi()
-                    }
-                }
-            }
-        )
-        binding.rvCategories.layoutManager =
+        filterAdapter = FilterChipAdapter { filter ->
+            selectedFilter = filter
+            store.setSelectedFilter(filter)
+            rebuildUi()
+        }
+        binding.rvFilters.layoutManager =
             LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        binding.rvCategories.adapter = categoryAdapter
+        binding.rvFilters.adapter = filterAdapter
 
         apkAdapter = ApkListAdapter(
             scope = lifecycleScope,
@@ -318,7 +266,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         binding.btnPersonalBadge.setOnClickListener {
-            GlassDialogs.showWelcomeDialog(this, ThemeManager.currentPalette(store))
+            GlassDialogs.showWelcomeDialog(this, ThemeManager.currentPalette(this, store))
         }
 
         binding.btnTheme.setOnClickListener {
@@ -365,7 +313,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnSort.setOnClickListener {
             GlassDialogs.showSortDialog(
                 this,
-                ThemeManager.currentPalette(store),
+                ThemeManager.currentPalette(this, store),
                 sortOrder
             ) { chosen ->
                 sortOrder = chosen
@@ -378,46 +326,18 @@ class MainActivity : AppCompatActivity() {
             requestFullStorageAccess()
         }
 
-        binding.fabAddApk.setOnClickListener {
-            val isSpecificCategory =
-                !selectedCategory.equals(ApkStore.CATEGORY_ALL, ignoreCase = true) &&
-                    !selectedCategory.equals(ApkStore.CATEGORY_OTHER, ignoreCase = true)
-
-            if (isSpecificCategory) {
-                if (allApks.isEmpty()) {
-                    Toast.makeText(this, "Import or scan APKs first", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                GlassDialogs.showMultiPickAssignDialog(
-                    this,
-                    ThemeManager.currentPalette(store),
-                    selectedCategory,
-                    allApks
-                ) { chosenIds ->
-                    val chosenSet = chosenIds.toSet()
-                    allApks = allApks.map { item ->
-                        when {
-                            chosenSet.contains(item.id) -> {
-                                store.setApkCategory(item.id, selectedCategory)
-                                item.copy(category = selectedCategory)
-                            }
-                            item.category.equals(selectedCategory, ignoreCase = true) -> {
-                                store.setApkCategory(item.id, ApkStore.CATEGORY_OTHER)
-                                item.copy(category = ApkStore.CATEGORY_OTHER)
-                            }
-                            else -> item
-                        }
-                    }
-                    store.saveCachedApks(allApks)
-                    rebuildUi()
-                }
-            } else {
-                openApksLauncher.launch(
-                    arrayOf(
-                        "application/vnd.android.package-archive",
-                        "application/octet-stream"
-                    )
-                )
+        binding.btnCleanAll.setOnClickListener {
+            val cleanable = allApks.filter { it.isCleanable }
+            if (cleanable.isEmpty()) return@setOnClickListener
+            val totalSize = ApkFormatters.formatSize(cleanable.sumOf { it.fileSize })
+            GlassDialogs.showDeleteConfirmDialog(
+                context = this,
+                palette = ThemeManager.currentPalette(this, store),
+                count = cleanable.size,
+                singleName = cleanable.firstOrNull()?.fileName,
+                titleOverride = "Clean ${cleanable.size} APKs ($totalSize)?"
+            ) {
+                startDeleteQueue(cleanable)
             }
         }
 
@@ -430,45 +350,20 @@ class MainActivity : AppCompatActivity() {
             }
             updateSelectionBar()
             apkAdapter.updateVisualState(
-                ThemeManager.currentPalette(store),
+                ThemeManager.currentPalette(this, store),
                 isSelectionMode,
                 selectedIds
             )
         }
 
-        binding.btnBulkMove.setOnClickListener {
-            if (selectedIds.isEmpty()) return@setOnClickListener
-            val pal = ThemeManager.currentPalette(store)
-            GlassDialogs.showCategoryPickerDialog(
-                this,
-                pal,
-                store.getCategories(),
-                null,
-                onSelectCategory = { cat ->
-                    val targets = selectedIds.toSet()
-                    store.setApksCategory(targets, cat)
-                    allApks = allApks.map {
-                        if (it.id in targets) it.copy(category = cat) else it
-                    }
-                    store.saveCachedApks(allApks)
-                    exitSelectionMode()
-                    rebuildUi()
-                },
-                onCreateNew = {
-                    GlassDialogs.showNewCategoryDialog(this, pal) { newCat ->
-                        if (store.addCategory(newCat)) {
-                            val targets = selectedIds.toSet()
-                            store.setApksCategory(targets, newCat)
-                            allApks = allApks.map {
-                                if (it.id in targets) it.copy(category = newCat) else it
-                            }
-                            store.saveCachedApks(allApks)
-                            exitSelectionMode()
-                            rebuildUi()
-                        }
-                    }
-                }
-            )
+        binding.btnBulkInstall.setOnClickListener {
+            val targets = allApks.filter { it.id in selectedIds && !it.isCorrupt }
+            if (targets.isEmpty()) {
+                Toast.makeText(this, "Select valid APKs to install", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            exitSelectionMode()
+            startBatchInstall(targets)
         }
 
         binding.btnBulkDelete.setOnClickListener {
@@ -476,7 +371,7 @@ class MainActivity : AppCompatActivity() {
             val targets = allApks.filter { it.id in selectedIds }
             GlassDialogs.showDeleteConfirmDialog(
                 this,
-                ThemeManager.currentPalette(store),
+                ThemeManager.currentPalette(this, store),
                 targets.size,
                 targets.firstOrNull()?.fileName
             ) {
@@ -509,7 +404,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyCurrentTheme(animate: Boolean) {
-        val palette = ThemeManager.currentPalette(store)
+        val palette = ThemeManager.currentPalette(this, store)
         ThemeManager.applyAmbientBackground(binding.rootAmbient, palette, animate)
 
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -517,11 +412,9 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = !palette.isDark
         }
 
-        binding.btnPersonalBadge.background = ThemeManager.createGlassPillDrawable(this, palette)
-        binding.ivBadgeIcon.setColorFilter(palette.accent)
-        binding.tvBadgeTitle.setTextColor(palette.textPrimary)
-
         binding.tvHeaderTitle.setTextColor(palette.textPrimary)
+        binding.sparkleBadge.background = ThemeManager.createGlassPillDrawable(this, palette)
+        binding.ivBadgeIcon.setColorFilter(palette.accent)
         binding.tvSubtitle.setTextColor(palette.textSecondary)
 
         binding.btnTheme.background = ThemeManager.createGlassPillDrawable(this, palette)
@@ -563,23 +456,38 @@ class MainActivity : AppCompatActivity() {
         binding.tvPermissionDesc.setTextColor(palette.textSecondary)
         binding.btnGrantAccess.background = ThemeManager.createChipActiveDrawable(this, palette)
 
+        binding.cleanBanner.background = ThemeManager.createGlassCardDrawable(this, palette)
+        binding.tvCleanTitle.setTextColor(palette.textPrimary)
+        binding.tvCleanDesc.setTextColor(palette.textSecondary)
+        binding.btnCleanAll.background = ThemeManager.createTagDrawable(
+            this,
+            Color.argb(
+                38,
+                Color.red(palette.destructive),
+                Color.green(palette.destructive),
+                Color.blue(palette.destructive)
+            )
+        )
+        binding.btnCleanAll.setTextColor(palette.destructive)
+
         binding.emptyIconBadge.background = ThemeManager.createBadgeDrawable(this, palette)
         binding.ivEmptyIcon.setColorFilter(palette.accent)
         binding.tvEmptyTitle.setTextColor(palette.textPrimary)
         binding.tvEmptySubtitle.setTextColor(palette.textSecondary)
 
-        binding.fabAddApk.background = ThemeManager.createFabDrawable(this, palette)
-        binding.ivFabAdd.setColorFilter(Color.WHITE)
-
         binding.selectionBar.background = ThemeManager.createSheetDrawable(this, palette)
         binding.tvSelectionCount.setTextColor(palette.textPrimary)
         binding.btnSelectAll.background = ThemeManager.createGlassPillDrawable(this, palette)
         binding.btnSelectAll.setTextColor(palette.textPrimary)
-        binding.btnBulkMove.background = ThemeManager.createGlassPillDrawable(this, palette)
-        binding.btnBulkMove.setTextColor(palette.textPrimary)
+        binding.btnBulkInstall.background = ThemeManager.createChipActiveDrawable(this, palette)
         binding.btnBulkDelete.background = ThemeManager.createTagDrawable(
             this,
-            Color.argb(38, Color.red(palette.destructive), Color.green(palette.destructive), Color.blue(palette.destructive))
+            Color.argb(
+                38,
+                Color.red(palette.destructive),
+                Color.green(palette.destructive),
+                Color.blue(palette.destructive)
+            )
         )
         binding.btnBulkDelete.setTextColor(palette.destructive)
 
@@ -655,60 +563,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rebuildUi() {
-        val palette = ThemeManager.currentPalette(store)
-        val categories = store.getCategories()
+        val palette = ThemeManager.currentPalette(this, store)
 
-        // Ensure selectedCategory is still valid
-        if (selectedCategory != ApkStore.CATEGORY_ALL &&
-            selectedCategory != ApkStore.CATEGORY_OTHER &&
-            categories.none { it.equals(selectedCategory, ignoreCase = true) }
-        ) {
-            selectedCategory = ApkStore.CATEGORY_ALL
-            store.setSelectedCategory(selectedCategory)
-        }
-
-        // Category chips with counts
-        val chips = buildList {
-            add(CategoryChip(ApkStore.CATEGORY_ALL, allApks.size, isCustom = false))
-            add(
-                CategoryChip(
-                    ApkStore.CATEGORY_OTHER,
-                    allApks.count { it.category.equals(ApkStore.CATEGORY_OTHER, ignoreCase = true) },
-                    isCustom = false
-                )
+        // Status filter chips with live counts
+        val filterChips = listOf(
+            FilterChipItem(ApkFilter.ALL, allApks.size),
+            FilterChipItem(
+                ApkFilter.UPDATES,
+                allApks.count { it.installStatus == InstallStatus.UPDATE_AVAILABLE }
+            ),
+            FilterChipItem(
+                ApkFilter.NOT_INSTALLED,
+                allApks.count { it.installStatus == InstallStatus.NOT_INSTALLED }
+            ),
+            FilterChipItem(
+                ApkFilter.INSTALLED,
+                allApks.count { it.installStatus == InstallStatus.INSTALLED }
+            ),
+            FilterChipItem(
+                ApkFilter.OBSOLETE,
+                allApks.count { it.isCleanable }
             )
-            categories.forEach { cat ->
-                add(
-                    CategoryChip(
-                        cat,
-                        allApks.count { it.category.equals(cat, ignoreCase = true) },
-                        isCustom = true
-                    )
-                )
-            }
-            add(CategoryChip("+ New", 0, isCustom = false, isAddButton = true))
-        }
-        categoryAdapter.submit(chips, selectedCategory, palette)
+        )
+        filterAdapter.submit(filterChips, selectedFilter, palette)
 
-        // Update FAB text
-        val isSpecificCategory =
-            !selectedCategory.equals(ApkStore.CATEGORY_ALL, ignoreCase = true) &&
-                !selectedCategory.equals(ApkStore.CATEGORY_OTHER, ignoreCase = true)
-        binding.tvFabLabel.text = if (isSpecificCategory) {
-            getString(R.string.add_to_category, selectedCategory)
-        } else {
-            getString(R.string.add_apk)
-        }
-
-        // Filter by category & search query
+        // Filter by status & search query
         val filtered = allApks.filter { item ->
-            val catMatch = selectedCategory.equals(ApkStore.CATEGORY_ALL, ignoreCase = true) ||
-                item.category.equals(selectedCategory, ignoreCase = true)
+            val filterMatch = when (selectedFilter) {
+                ApkFilter.ALL -> true
+                ApkFilter.UPDATES -> item.installStatus == InstallStatus.UPDATE_AVAILABLE
+                ApkFilter.NOT_INSTALLED -> item.installStatus == InstallStatus.NOT_INSTALLED
+                ApkFilter.INSTALLED -> item.installStatus == InstallStatus.INSTALLED
+                ApkFilter.OBSOLETE -> item.isCleanable
+            }
             val queryMatch = searchQuery.isBlank() ||
                 item.effectiveLabel.contains(searchQuery, ignoreCase = true) ||
                 item.fileName.contains(searchQuery, ignoreCase = true) ||
-                item.packageName.contains(searchQuery, ignoreCase = true)
-            catMatch && queryMatch
+                item.packageName.contains(searchQuery, ignoreCase = true) ||
+                item.folderName.contains(searchQuery, ignoreCase = true)
+            filterMatch && queryMatch
         }
 
         // Sort
@@ -721,6 +614,15 @@ class MainActivity : AppCompatActivity() {
             SortOrder.SMALLEST -> filtered.sortedBy { it.fileSize }
         }
         visibleApks = sorted
+
+        // Cleanable banner visibility
+        if (selectedFilter == ApkFilter.OBSOLETE && sorted.isNotEmpty()) {
+            val reclaimable = ApkFormatters.formatSize(sorted.sumOf { it.fileSize })
+            binding.tvCleanTitle.text = "${sorted.size} Cleanable • $reclaimable"
+            binding.cleanBanner.visibility = View.VISIBLE
+        } else {
+            binding.cleanBanner.visibility = View.GONE
+        }
 
         // Build rows with optional Date Grouping
         val rows = buildList {
@@ -758,10 +660,10 @@ class MainActivity : AppCompatActivity() {
         selectedIds.clear()
         if (initialId != null) selectedIds.add(initialId)
         binding.btnSelectMode.text = getString(R.string.done)
-        binding.fabAddApk.visibility = View.GONE
         binding.selectionBar.visibility = View.VISIBLE
         applyCurrentTheme(animate = false)
         updateSelectionBar()
+        ViewCompat.requestApplyInsets(binding.rootAmbient)
     }
 
     private fun exitSelectionMode() {
@@ -769,8 +671,8 @@ class MainActivity : AppCompatActivity() {
         selectedIds.clear()
         binding.btnSelectMode.text = getString(R.string.select)
         binding.selectionBar.visibility = View.GONE
-        binding.fabAddApk.visibility = View.VISIBLE
         applyCurrentTheme(animate = false)
+        ViewCompat.requestApplyInsets(binding.rootAmbient)
     }
 
     private fun toggleSelectItem(id: String) {
@@ -779,7 +681,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateSelectionBar()
         apkAdapter.updateVisualState(
-            ThemeManager.currentPalette(store),
+            ThemeManager.currentPalette(this, store),
             isSelectionMode,
             selectedIds
         )
@@ -801,9 +703,10 @@ class MainActivity : AppCompatActivity() {
             !packageManager.canRequestPackageInstalls()
         ) {
             pendingInstallItem = item
+            isBatchInstalling = false
             GlassDialogs.showUnknownSourcesConfirmDialog(
                 this,
-                ThemeManager.currentPalette(store)
+                ThemeManager.currentPalette(this, store)
             ) {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
@@ -836,48 +739,86 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun startBatchInstall(items: List<ApkItem>) {
+        pendingBatchInstallQueue.clear()
+        pendingBatchInstallQueue.addAll(items)
+        isBatchInstalling = true
+        processNextBatchInstall()
+    }
+
+    private fun processNextBatchInstall() {
+        val next = pendingBatchInstallQueue.removeFirstOrNull()
+        if (next == null) {
+            isBatchInstalling = false
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            pendingInstallItem = next
+            GlassDialogs.showUnknownSourcesConfirmDialog(
+                this,
+                ThemeManager.currentPalette(this, store)
+            ) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+                unknownSourcesLauncher.launch(intent)
+            }
+            return
+        }
+        launchSingleQueuedInstall(next)
+    }
+
+    private fun launchSingleQueuedInstall(item: ApkItem) {
+        lifecycleScope.launch {
+            val installIntent = ApkScanner.prepareInstallIntent(this@MainActivity, item)
+            if (installIntent != null) {
+                // Remove FLAG_ACTIVITY_NEW_TASK so startActivityForResult delivers sequential callbacks
+                installIntent.flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                runCatching {
+                    batchInstallLauncher.launch(installIntent)
+                }.onFailure {
+                    processNextBatchInstall()
+                }
+            } else {
+                processNextBatchInstall()
+            }
+        }
+    }
+
     private fun openActionsSheet(item: ApkItem) {
-        val palette = ThemeManager.currentPalette(store)
+        val palette = ThemeManager.currentPalette(this, store)
+        val launchIntent = ApkScanner.createLaunchAppIntent(this, item.packageName)
+
         GlassDialogs.showActionsSheet(
             context = this,
             palette = palette,
             item = item,
+            canLaunchApp = launchIntent != null,
             onInstall = { installApk(item) },
             onDetails = { showApkDetails(item) },
-            onMoveCategory = {
-                GlassDialogs.showCategoryPickerDialog(
-                    this,
-                    palette,
-                    store.getCategories(),
-                    item.category,
-                    onSelectCategory = { cat ->
-                        store.setApkCategory(item.id, cat)
-                        allApks = allApks.map {
-                            if (it.id == item.id) it.copy(category = cat) else it
-                        }
-                        store.saveCachedApks(allApks)
-                        rebuildUi()
-                    },
-                    onCreateNew = {
-                        GlassDialogs.showNewCategoryDialog(this, palette) { newCat ->
-                            if (store.addCategory(newCat)) {
-                                store.setApkCategory(item.id, newCat)
-                                allApks = allApks.map {
-                                    if (it.id == item.id) it.copy(category = newCat) else it
-                                }
-                                store.saveCachedApks(allApks)
-                                rebuildUi()
-                            }
-                        }
+            onOpenApp = {
+                if (launchIntent != null) {
+                    runCatching { startActivity(launchIntent) }
+                }
+            },
+            onAppInfo = {
+                if (item.packageName.isNotBlank()) {
+                    runCatching {
+                        startActivity(ApkScanner.createAppInfoIntent(item.packageName))
                     }
-                )
+                }
             },
             onRename = {
                 GlassDialogs.showRenameDialog(this, palette, item) { newName ->
                     lifecycleScope.launch {
                         val renamed = ApkScanner.renameApk(this@MainActivity, store, item, newName)
                         if (renamed != null) {
-                            allApks = allApks.map { if (it.id == item.id) renamed else it }
+                            allApks = ApkScanner.markDuplicates(
+                                allApks.map { if (it.id == item.id) renamed else it }
+                            )
                             store.saveCachedApks(allApks)
                             rebuildUi()
                             Toast.makeText(
@@ -932,15 +873,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showApkDetails(item: ApkItem) {
-        val palette = ThemeManager.currentPalette(store)
+        val palette = ThemeManager.currentPalette(this, store)
         lifecycleScope.launch {
-            val icon = ApkScanner.getCachedIcon(item)
-                ?: ApkScanner.loadIconForItem(this@MainActivity, item)
+            val iconDeferred = async {
+                ApkScanner.getCachedIcon(item)
+                    ?: ApkScanner.loadIconForItem(this@MainActivity, item)
+            }
+            val inspectDeferred = async {
+                ApkScanner.inspectApkDetails(this@MainActivity, item)
+            }
+            val icon = iconDeferred.await()
+            val inspection = inspectDeferred.await()
+
             GlassDialogs.showApkDetailsDialog(
                 context = this@MainActivity,
                 palette = palette,
                 item = item,
                 iconDrawable = icon,
+                inspection = inspection,
                 onInstall = { installApk(item) },
                 onDelete = {
                     GlassDialogs.showDeleteConfirmDialog(
@@ -981,7 +931,7 @@ class MainActivity : AppCompatActivity() {
             when (val res = ApkScanner.deleteApk(this@MainActivity, store, next)) {
                 is DeleteResult.Deleted -> {
                     deletedInBatchCount++
-                    allApks = allApks.filterNot { it.id == next.id }
+                    allApks = ApkScanner.markDuplicates(allApks.filterNot { it.id == next.id })
                     store.saveCachedApks(allApks)
                     rebuildUi()
                     processNextPendingDelete()
@@ -1002,10 +952,10 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingIntent(incoming: Intent?) {
         if (incoming?.action != Intent.ACTION_VIEW) return
         val dataUri = incoming.data ?: return
-        incoming.action = null // prevent duplicate handling on config change
+        incoming.action = null
 
         lifecycleScope.launch {
-            val item = ApkScanner.parseSingleUriForView(this@MainActivity, store, dataUri)
+            val item = ApkScanner.parseSingleUriForView(this@MainActivity, dataUri)
             if (item != null) {
                 showApkDetails(item)
             } else {
