@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LumeAPK</string>
-    <string name="search_hint">Search apps, filenames, or packages…</string>
+    <string name="search_hint">Search APKs…</string>
     <string name="grant_full_access">Grant Full Access</string>
     <string name="permission_banner_title">Full device scan locked</string>
     <string name="permission_banner_desc">Allow All Files Access to auto-discover, rename, and delete APKs anywhere on your device.</string>

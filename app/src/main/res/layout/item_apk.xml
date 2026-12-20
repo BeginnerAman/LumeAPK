@@ -3,20 +3,20 @@
     android:id="@+id/cardRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="4dp"
-    android:layout_marginTop="5dp"
-    android:layout_marginEnd="4dp"
-    android:layout_marginBottom="5dp"
+    android:layout_marginStart="2dp"
+    android:layout_marginTop="4dp"
+    android:layout_marginEnd="2dp"
+    android:layout_marginBottom="4dp"
     android:background="@drawable/bg_glass_card"
     android:clickable="true"
     android:focusable="true"
     android:orientation="vertical"
     android:paddingStart="12dp"
     android:paddingTop="12dp"
-    android:paddingEnd="8dp"
+    android:paddingEnd="6dp"
     android:paddingBottom="11dp">
 
-    <!-- Top Row: Icon + App Name/Package/Meta + Quick Action + More -->
+    <!-- Top Row: Icon + App Name/Package + Quick Action + More -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -25,14 +25,14 @@
 
         <FrameLayout
             android:id="@+id/iconContainer"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:background="@drawable/bg_glass_badge">
 
             <ImageView
                 android:id="@+id/ivAppIcon"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:layout_gravity="center"
                 android:contentDescription="@null"
                 android:scaleType="fitCenter"
@@ -46,8 +46,8 @@
 
                 <ImageView
                     android:id="@+id/ivSelectCheck"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_check" />
@@ -81,32 +81,21 @@
                 android:maxLines="1"
                 android:text="com.example.app"
                 android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tvMeta"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="v1.0.0 • 814 KB • 01 Dec 2026"
-                android:textSize="11.5sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/btnQuickInstall"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="34dp"
             android:background="@drawable/bg_glass_chip_active"
             android:clickable="true"
             android:focusable="true"
             android:fontFamily="sans-serif-medium"
             android:gravity="center"
             android:maxLines="1"
-            android:minWidth="62dp"
-            android:paddingStart="13dp"
-            android:paddingEnd="13dp"
+            android:minWidth="58dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
             android:singleLine="true"
             android:text="@string/install"
             android:textColor="#FFFFFF"
@@ -114,21 +103,39 @@
 
         <ImageView
             android:id="@+id/btnMore"
-            android:layout_width="40dp"
+            android:layout_width="36dp"
             android:layout_height="40dp"
             android:clickable="true"
             android:contentDescription="@string/more_options"
             android:focusable="true"
-            android:padding="10dp"
+            android:paddingStart="8dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="10dp"
             android:src="@drawable/ic_more_vert" />
     </LinearLayout>
+
+    <!-- Middle Row: Full-width Version • Size • Date (never truncates) -->
+    <TextView
+        android:id="@+id/tvMeta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="57dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="10dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:singleLine="true"
+        android:text="v1.0.0 • 814 KB • 01 Dec 2026"
+        android:textSize="11.5sp" />
 
     <!-- Bottom Row: Compact Badges Only (Status / Corrupt + Folder + Duplicate/Older Copy) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="59dp"
+        android:layout_marginStart="57dp"
         android:layout_marginTop="7dp"
+        android:layout_marginEnd="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -154,7 +161,7 @@
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:maxLines="1"
-            android:maxWidth="140dp"
+            android:maxWidth="150dp"
             android:paddingStart="8dp"
             android:paddingTop="2dp"
             android:paddingEnd="8dp"

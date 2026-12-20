@@ -107,13 +107,17 @@ object GlassDialogs {
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = ThemeManager.createSheetDrawable(context, palette)
-            val pad = ThemeManager.dp(context, 20f)
-            setPadding(pad, pad, pad, pad)
+            elevation = ThemeManager.dp(context, 14f).toFloat()
+            val padH = ThemeManager.dp(context, 20f)
+            val padTop = ThemeManager.dp(context, if (bottomAligned) 12f else 22f)
+            val padBottom = ThemeManager.dp(context, 20f)
+            setPadding(padH, padTop, padH, padBottom)
         }
 
         val wrapper = FrameLayout(context).apply {
-            val m = ThemeManager.dp(context, 16f)
-            setPadding(m, m, m, m)
+            val mH = ThemeManager.dp(context, if (bottomAligned) 12f else 18f)
+            val mV = ThemeManager.dp(context, if (bottomAligned) 14f else 18f)
+            setPadding(mH, mV, mH, mV)
             addView(
                 container,
                 FrameLayout.LayoutParams(
@@ -173,26 +177,27 @@ object GlassDialogs {
             setPadding(padH, padV, padH, padV)
             when {
                 primary -> {
-                    val base = ThemeManager.createChipActiveDrawable(context, palette)
-                    background = ThemeManager.wrapWithRipple(context, base, 999f, palette, onAccent = true)
+                    val base = ThemeManager.createRoundedRectDrawable(context, palette.accent, 14f)
+                    background = ThemeManager.wrapWithRipple(context, base, 14f, palette, onAccent = true)
                     setTextColor(Color.WHITE)
                 }
                 destructive -> {
-                    val base = ThemeManager.createTagDrawable(
+                    val base = ThemeManager.createRoundedRectDrawable(
                         context,
                         Color.argb(
-                            38,
+                            34,
                             Color.red(palette.destructive),
                             Color.green(palette.destructive),
                             Color.blue(palette.destructive)
-                        )
+                        ),
+                        14f
                     )
-                    background = ThemeManager.wrapWithRipple(context, base, 999f, palette)
+                    background = ThemeManager.wrapWithRipple(context, base, 14f, palette)
                     setTextColor(palette.destructive)
                 }
                 else -> {
-                    val base = ThemeManager.createGlassPillDrawable(context, palette)
-                    background = ThemeManager.wrapWithRipple(context, base, 999f, palette)
+                    val base = ThemeManager.createDialogRowDrawable(context, palette, selected = false)
+                    background = ThemeManager.wrapWithRipple(context, base, 14f, palette)
                     setTextColor(palette.textPrimary)
                 }
             }
@@ -213,44 +218,65 @@ object GlassDialogs {
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val rowBg = ThemeManager.createGlassPillDrawable(context, palette)
-            background = ThemeManager.wrapWithRipple(context, rowBg, 999f, palette)
-            val padH = ThemeManager.dp(context, 14f)
-            val padV = ThemeManager.dp(context, 11f)
+            val transparentBase = ThemeManager.createRoundedRectDrawable(
+                context,
+                Color.TRANSPARENT,
+                12f
+            )
+            background = ThemeManager.wrapWithRipple(context, transparentBase, 12f, palette)
+            val padH = ThemeManager.dp(context, 12f)
+            val padV = ThemeManager.dp(context, 12f)
             setPadding(padH, padV, padH, padV)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = ThemeManager.dp(context, 7f)
-            }
+            )
 
             addView(
                 ImageView(context).apply {
                     setImageResource(iconRes)
                     setColorFilter(tintColor)
                     layoutParams = LinearLayout.LayoutParams(
-                        ThemeManager.dp(context, 19f),
-                        ThemeManager.dp(context, 19f)
+                        ThemeManager.dp(context, 20f),
+                        ThemeManager.dp(context, 20f)
                     )
                 }
             )
             addView(
                 TextView(context).apply {
                     text = label
-                    textSize = 14f
-                    setTypeface(typeface, Typeface.BOLD)
+                    textSize = 14.5f
+                    fontFamilyCompat(this)
                     setTextColor(tintColor)
                     layoutParams = LinearLayout.LayoutParams(
                         0,
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         1f
                     ).apply {
-                        marginStart = ThemeManager.dp(context, 12f)
+                        marginStart = ThemeManager.dp(context, 14f)
                     }
                 }
             )
             setOnClickListener { onClick() }
+        }
+    }
+
+    private fun fontFamilyCompat(tv: TextView) {
+        tv.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun dividerView(context: Context, palette: GlassPalette): View {
+        return View(context).apply {
+            setBackgroundColor(
+                if (palette.isDark) 0x16FFFFFF else 0x14000000
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ThemeManager.dp(context, 1f).coerceAtLeast(1)
+            ).apply {
+                marginStart = ThemeManager.dp(context, 46f)
+                marginEnd = ThemeManager.dp(context, 12f)
+            }
         }
     }
 
@@ -300,8 +326,8 @@ object GlassDialogs {
             root.addView(
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = ThemeManager.createGlassCardDrawable(context, palette)
-                    val p = ThemeManager.dp(context, 12f)
+                    background = ThemeManager.createDialogRowDrawable(context, palette)
+                    val p = ThemeManager.dp(context, 13f)
                     setPadding(p, p, p, p)
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -391,8 +417,8 @@ object GlassDialogs {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     val cardBg =
-                        ThemeManager.createGlassCardDrawable(context, palette, selected = isSelected)
-                    background = ThemeManager.wrapWithRipple(context, cardBg, 22f, palette)
+                        ThemeManager.createDialogRowDrawable(context, palette, selected = isSelected)
+                    background = ThemeManager.wrapWithRipple(context, cardBg, 14f, palette)
                     val p = ThemeManager.dp(context, 12f)
                     setPadding(p, p, p, p)
                     layoutParams = LinearLayout.LayoutParams(
@@ -483,8 +509,8 @@ object GlassDialogs {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 val cardBg =
-                    ThemeManager.createGlassCardDrawable(context, palette, selected = selected)
-                background = ThemeManager.wrapWithRipple(context, cardBg, 22f, palette)
+                    ThemeManager.createDialogRowDrawable(context, palette, selected = selected)
+                background = ThemeManager.wrapWithRipple(context, cardBg, 14f, palette)
                 val padH = ThemeManager.dp(context, 14f)
                 val padV = ThemeManager.dp(context, 12f)
                 setPadding(padH, padV, padH, padV)
@@ -539,7 +565,7 @@ object GlassDialogs {
             setTextColor(palette.textPrimary)
             setHintTextColor(palette.textSecondary)
             textSize = 14.5f
-            background = ThemeManager.createGlassCardDrawable(context, palette)
+            background = ThemeManager.createDialogRowDrawable(context, palette)
             val padH = ThemeManager.dp(context, 14f)
             val padV = ThemeManager.dp(context, 12f)
             setPadding(padH, padV, padH, padV)
@@ -651,8 +677,8 @@ object GlassDialogs {
 
         val detailsCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = ThemeManager.createGlassCardDrawable(context, palette)
-            val p = ThemeManager.dp(context, 13f)
+            background = ThemeManager.createDialogRowDrawable(context, palette)
+            val p = ThemeManager.dp(context, 14f)
             setPadding(p, p, p, p)
         }
 
@@ -792,6 +818,24 @@ object GlassDialogs {
         onDeleteFile: () -> Unit
     ) {
         val (dialog, root) = createGlassDialog(context, palette, bottomAligned = true)
+
+        // Subtle drag handle indicator
+        root.addView(
+            View(context).apply {
+                background = ThemeManager.createTagDrawable(
+                    context,
+                    if (palette.isDark) 0x38FFFFFF else 0x26000000
+                )
+                layoutParams = LinearLayout.LayoutParams(
+                    ThemeManager.dp(context, 38f),
+                    ThemeManager.dp(context, 4f)
+                ).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    bottomMargin = ThemeManager.dp(context, 14f)
+                }
+            }
+        )
+
         root.addView(titleView(context, palette, item.effectiveLabel))
         root.addView(
             subtitleView(
@@ -807,74 +851,97 @@ object GlassDialogs {
             else -> "Install APK"
         }
 
-        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val list = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ThemeManager.createDialogRowDrawable(context, palette)
+            val pv = ThemeManager.dp(context, 4f)
+            setPadding(0, pv, 0, pv)
+        }
 
-        list.addView(actionRow(context, palette, R.drawable.ic_install, installLabel, palette.accent) {
+        fun appendGroupedRow(
+            iconRes: Int,
+            label: String,
+            tintColor: Int = palette.textPrimary,
+            onClick: () -> Unit
+        ) {
+            if (list.childCount > 0) {
+                list.addView(dividerView(context, palette))
+            }
+            list.addView(actionRow(context, palette, iconRes, label, tintColor, onClick))
+        }
+
+        appendGroupedRow(R.drawable.ic_install, installLabel, palette.accent) {
             dialog.dismiss()
             onInstall()
-        })
-        list.addView(actionRow(context, palette, R.drawable.ic_info, "APK Details, Signature & Permissions") {
+        }
+        appendGroupedRow(R.drawable.ic_info, "APK Details & Signature") {
             dialog.dismiss()
             onDetails()
-        })
+        }
 
         if (item.installStatus != InstallStatus.NOT_INSTALLED && item.packageName.isNotBlank()) {
             if (canLaunchApp) {
-                list.addView(actionRow(context, palette, R.drawable.ic_open_app, "Open Installed App") {
+                appendGroupedRow(R.drawable.ic_open_app, "Open Installed App") {
                     dialog.dismiss()
                     onOpenApp()
-                })
+                }
             }
-            list.addView(actionRow(context, palette, R.drawable.ic_settings, "App Info (System Settings)") {
+            appendGroupedRow(R.drawable.ic_settings, "App Info (System Settings)") {
                 dialog.dismiss()
                 onAppInfo()
-            })
+            }
         }
 
-        list.addView(actionRow(context, palette, R.drawable.ic_edit, "Rename .apk File") {
+        appendGroupedRow(R.drawable.ic_edit, "Rename .apk File") {
             dialog.dismiss()
             onRename()
-        })
-        list.addView(actionRow(context, palette, R.drawable.ic_share, "Share .apk") {
+        }
+        appendGroupedRow(R.drawable.ic_share, "Share .apk") {
             dialog.dismiss()
             onShare()
-        })
+        }
 
         if (item.installStatus != InstallStatus.NOT_INSTALLED && item.packageName.isNotBlank()) {
-            list.addView(
-                actionRow(context, palette, R.drawable.ic_uninstall, "Uninstall Installed App") {
+            appendGroupedRow(R.drawable.ic_uninstall, "Uninstall Installed App") {
+                dialog.dismiss()
+                onUninstallApp()
+            }
+        }
+
+        val deleteCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ThemeManager.createDialogRowDrawable(context, palette)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = ThemeManager.dp(context, 10f) }
+            addView(
+                actionRow(
+                    context,
+                    palette,
+                    R.drawable.ic_delete,
+                    "Delete APK File",
+                    tintColor = palette.destructive
+                ) {
                     dialog.dismiss()
-                    onUninstallApp()
+                    onDeleteFile()
                 }
             )
         }
 
-        list.addView(
-            actionRow(
-                context,
-                palette,
-                R.drawable.ic_delete,
-                "Delete APK File",
-                tintColor = palette.destructive
-            ) {
-                dialog.dismiss()
-                onDeleteFile()
-            }
-        )
+        val sheetContent = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(list)
+            addView(deleteCard)
+        }
 
         val maxH = (context.resources.displayMetrics.heightPixels * 0.65f).toInt()
-        val scroll = ScrollView(context).apply {
+        val scroll = MaxHeightScrollView(context, maxH).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = ThemeManager.dp(context, 4f) }
-            addView(list)
-        }
-        // Limit scroll height only if needed
-        scroll.post {
-            if (scroll.height > maxH) {
-                scroll.layoutParams = scroll.layoutParams.apply { height = maxH }
-            }
+            ).apply { topMargin = ThemeManager.dp(context, 14f) }
+            addView(sheetContent)
         }
         root.addView(scroll)
         dialog.show()

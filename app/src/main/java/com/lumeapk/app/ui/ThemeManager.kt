@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.util.LruCache
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import com.lumeapk.app.data.ApkStore
@@ -79,7 +78,7 @@ object ThemeManager {
                 pillStroke = Color.parseColor("#D9FFFFFF"),
                 chipInactiveFill = Color.parseColor("#8CFFFFFF"),
                 chipInactiveStroke = Color.parseColor("#C7FFFFFF"),
-                sheetFill = Color.parseColor("#F0F7F4FF"),
+                sheetFill = Color.parseColor("#FCF7F4FF"),
                 sheetStroke = Color.parseColor("#E6FFFFFF"),
                 accent = Color.parseColor("#7353F6"),
                 accentSoft = Color.parseColor("#247353F6"),
@@ -100,15 +99,15 @@ object ThemeManager {
                 ambientStart = Color.parseColor("#151126"),
                 ambientCenter = Color.parseColor("#1E1738"),
                 ambientEnd = Color.parseColor("#111B33"),
-                cardFill = Color.parseColor("#1FFFFFFF"),
-                cardStroke = Color.parseColor("#2EFFFFFF"),
-                cardSelectedFill = Color.parseColor("#408B72FF"),
-                pillFill = Color.parseColor("#1FFFFFFF"),
-                pillStroke = Color.parseColor("#2EFFFFFF"),
-                chipInactiveFill = Color.parseColor("#18FFFFFF"),
-                chipInactiveStroke = Color.parseColor("#26FFFFFF"),
-                sheetFill = Color.parseColor("#EB1D1831"),
-                sheetStroke = Color.parseColor("#38FFFFFF"),
+                cardFill = Color.parseColor("#14FFFFFF"),
+                cardStroke = Color.parseColor("#1FFFFFFF"),
+                cardSelectedFill = Color.parseColor("#338B72FF"),
+                pillFill = Color.parseColor("#16FFFFFF"),
+                pillStroke = Color.parseColor("#20FFFFFF"),
+                chipInactiveFill = Color.parseColor("#14FFFFFF"),
+                chipInactiveStroke = Color.parseColor("#1CFFFFFF"),
+                sheetFill = Color.parseColor("#F71B162D"),
+                sheetStroke = Color.parseColor("#24FFFFFF"),
                 accent = Color.parseColor("#9A82FF"),
                 accentSoft = Color.parseColor("#339A82FF"),
                 textPrimary = Color.parseColor("#F5F3FF"),
@@ -142,7 +141,7 @@ object ThemeManager {
                 pillStroke = Color.parseColor("#D9FFFFFF"),
                 chipInactiveFill = Color.parseColor("#8CFFFFFF"),
                 chipInactiveStroke = Color.parseColor("#C7FFFFFF"),
-                sheetFill = Color.parseColor("#F0FFF5F8"),
+                sheetFill = Color.parseColor("#FCFFF5F8"),
                 sheetStroke = Color.parseColor("#E6FFFFFF"),
                 accent = Color.parseColor("#DF4A7D"),
                 accentSoft = Color.parseColor("#24DF4A7D"),
@@ -163,15 +162,15 @@ object ThemeManager {
                 ambientStart = Color.parseColor("#22101A"),
                 ambientCenter = Color.parseColor("#331727"),
                 ambientEnd = Color.parseColor("#1D142E"),
-                cardFill = Color.parseColor("#1FFFFFFF"),
-                cardStroke = Color.parseColor("#2EFFFFFF"),
-                cardSelectedFill = Color.parseColor("#40F06A98"),
-                pillFill = Color.parseColor("#1FFFFFFF"),
-                pillStroke = Color.parseColor("#2EFFFFFF"),
-                chipInactiveFill = Color.parseColor("#18FFFFFF"),
-                chipInactiveStroke = Color.parseColor("#26FFFFFF"),
-                sheetFill = Color.parseColor("#EB291520"),
-                sheetStroke = Color.parseColor("#38FFFFFF"),
+                cardFill = Color.parseColor("#14FFFFFF"),
+                cardStroke = Color.parseColor("#1FFFFFFF"),
+                cardSelectedFill = Color.parseColor("#33F06A98"),
+                pillFill = Color.parseColor("#16FFFFFF"),
+                pillStroke = Color.parseColor("#20FFFFFF"),
+                chipInactiveFill = Color.parseColor("#14FFFFFF"),
+                chipInactiveStroke = Color.parseColor("#1CFFFFFF"),
+                sheetFill = Color.parseColor("#F726131D"),
+                sheetStroke = Color.parseColor("#24FFFFFF"),
                 accent = Color.parseColor("#FF79A8"),
                 accentSoft = Color.parseColor("#33FF79A8"),
                 textPrimary = Color.parseColor("#FFF4F8"),
@@ -205,7 +204,7 @@ object ThemeManager {
                 pillStroke = Color.parseColor("#E0FFFFFF"),
                 chipInactiveFill = Color.parseColor("#94FFFFFF"),
                 chipInactiveStroke = Color.parseColor("#CCFFFFFF"),
-                sheetFill = Color.parseColor("#F2FFFBF5"),
+                sheetFill = Color.parseColor("#FCFFFBF5"),
                 sheetStroke = Color.parseColor("#E6FFFFFF"),
                 accent = Color.parseColor("#B97A28"),
                 accentSoft = Color.parseColor("#24B97A28"),
@@ -226,15 +225,15 @@ object ThemeManager {
                 ambientStart = Color.parseColor("#1C1711"),
                 ambientCenter = Color.parseColor("#2B2218"),
                 ambientEnd = Color.parseColor("#1E1D1A"),
-                cardFill = Color.parseColor("#1EFFFFFF"),
-                cardStroke = Color.parseColor("#2DFFFFFF"),
-                cardSelectedFill = Color.parseColor("#40E3A451"),
-                pillFill = Color.parseColor("#1EFFFFFF"),
-                pillStroke = Color.parseColor("#2DFFFFFF"),
-                chipInactiveFill = Color.parseColor("#17FFFFFF"),
-                chipInactiveStroke = Color.parseColor("#25FFFFFF"),
-                sheetFill = Color.parseColor("#EB231C15"),
-                sheetStroke = Color.parseColor("#38FFFFFF"),
+                cardFill = Color.parseColor("#14FFFFFF"),
+                cardStroke = Color.parseColor("#1FFFFFFF"),
+                cardSelectedFill = Color.parseColor("#33E3A451"),
+                pillFill = Color.parseColor("#16FFFFFF"),
+                pillStroke = Color.parseColor("#20FFFFFF"),
+                chipInactiveFill = Color.parseColor("#14FFFFFF"),
+                chipInactiveStroke = Color.parseColor("#1CFFFFFF"),
+                sheetFill = Color.parseColor("#F7211A14"),
+                sheetStroke = Color.parseColor("#24FFFFFF"),
                 accent = Color.parseColor("#E6AB5C"),
                 accentSoft = Color.parseColor("#33E6AB5C"),
                 textPrimary = Color.parseColor("#FAF6F0"),
@@ -268,7 +267,7 @@ object ThemeManager {
                 pillStroke = Color.parseColor("#D9FFFFFF"),
                 chipInactiveFill = Color.parseColor("#8CFFFFFF"),
                 chipInactiveStroke = Color.parseColor("#C7FFFFFF"),
-                sheetFill = Color.parseColor("#F0F4FAFF"),
+                sheetFill = Color.parseColor("#FCF4FAFF"),
                 sheetStroke = Color.parseColor("#E6FFFFFF"),
                 accent = Color.parseColor("#1E7AE8"),
                 accentSoft = Color.parseColor("#241E7AE8"),
@@ -289,15 +288,15 @@ object ThemeManager {
                 ambientStart = Color.parseColor("#0D1724"),
                 ambientCenter = Color.parseColor("#13253B"),
                 ambientEnd = Color.parseColor("#0F232B"),
-                cardFill = Color.parseColor("#1FFFFFFF"),
-                cardStroke = Color.parseColor("#2EFFFFFF"),
-                cardSelectedFill = Color.parseColor("#405BA4FF"),
-                pillFill = Color.parseColor("#1FFFFFFF"),
-                pillStroke = Color.parseColor("#2EFFFFFF"),
-                chipInactiveFill = Color.parseColor("#18FFFFFF"),
-                chipInactiveStroke = Color.parseColor("#26FFFFFF"),
-                sheetFill = Color.parseColor("#EB122031"),
-                sheetStroke = Color.parseColor("#38FFFFFF"),
+                cardFill = Color.parseColor("#14FFFFFF"),
+                cardStroke = Color.parseColor("#1FFFFFFF"),
+                cardSelectedFill = Color.parseColor("#335BA4FF"),
+                pillFill = Color.parseColor("#16FFFFFF"),
+                pillStroke = Color.parseColor("#20FFFFFF"),
+                chipInactiveFill = Color.parseColor("#14FFFFFF"),
+                chipInactiveStroke = Color.parseColor("#1CFFFFFF"),
+                sheetFill = Color.parseColor("#F7101D2C"),
+                sheetStroke = Color.parseColor("#24FFFFFF"),
                 accent = Color.parseColor("#5CA8FF"),
                 accentSoft = Color.parseColor("#335CA8FF"),
                 textPrimary = Color.parseColor("#F0F7FF"),
@@ -317,37 +316,27 @@ object ThemeManager {
 
     private var currentAmbientColors: IntArray? = null
     private var ambientAnimator: ValueAnimator? = null
-    private val drawableStateCache = LruCache<String, Drawable.ConstantState>(96)
 
     fun cancelAmbientAnimation() {
         ambientAnimator?.cancel()
         ambientAnimator = null
     }
 
-    private fun obtainRoundedDrawable(
+    private fun buildRoundedDrawable(
         context: Context,
-        key: String,
         cornerRadiusDp: Float,
         fillColor: Int,
         strokeColor: Int = Color.TRANSPARENT,
         strokeWidthDp: Float = 0f
-    ): Drawable {
-        val densityBits = context.resources.displayMetrics.density.toBits()
-        val cacheKey = "${key}_${densityBits}_${fillColor}_${strokeColor}_${cornerRadiusDp}_$strokeWidthDp"
-        val cached = drawableStateCache.get(cacheKey)
-        if (cached != null) {
-            return cached.newDrawable(context.resources).mutate()
-        }
-        val drawable = GradientDrawable().apply {
+    ): GradientDrawable {
+        return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(context, cornerRadiusDp).toFloat()
             setColor(fillColor)
             if (strokeWidthDp > 0f) {
-                setStroke(dp(context, strokeWidthDp), strokeColor)
+                setStroke(dp(context, strokeWidthDp).coerceAtLeast(1), strokeColor)
             }
         }
-        drawable.constantState?.let { drawableStateCache.put(cacheKey, it) }
-        return drawable
     }
 
     fun wrapWithRipple(
@@ -358,18 +347,17 @@ object ThemeManager {
         onAccent: Boolean = false
     ): Drawable {
         val rippleColor = when {
-            onAccent -> 0x44FFFFFF
-            palette.isDark -> 0x2EFFFFFF
+            onAccent -> 0x40FFFFFF
+            palette.isDark -> 0x22FFFFFF
             else -> Color.argb(
-                36,
+                28,
                 Color.red(palette.accent),
                 Color.green(palette.accent),
                 Color.blue(palette.accent)
             )
         }
-        val mask = obtainRoundedDrawable(
+        val mask = buildRoundedDrawable(
             context = context,
-            key = "mask",
             cornerRadiusDp = cornerRadiusDp,
             fillColor = Color.WHITE
         )
@@ -378,18 +366,17 @@ object ThemeManager {
 
     fun createBorderlessRipple(context: Context, palette: GlassPalette): Drawable {
         val rippleColor = if (palette.isDark) {
-            0x2EFFFFFF
+            0x22FFFFFF
         } else {
             Color.argb(
-                36,
+                28,
                 Color.red(palette.accent),
                 Color.green(palette.accent),
                 Color.blue(palette.accent)
             )
         }
-        val mask = obtainRoundedDrawable(
+        val mask = buildRoundedDrawable(
             context = context,
-            key = "mask_circle",
             cornerRadiusDp = 999f,
             fillColor = Color.WHITE
         )
@@ -458,20 +445,32 @@ object ThemeManager {
         palette: GlassPalette,
         selected: Boolean = false
     ): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = if (selected) "card_sel" else "card",
-            cornerRadiusDp = 22f,
+            cornerRadiusDp = 18f,
             fillColor = if (selected) palette.cardSelectedFill else palette.cardFill,
             strokeColor = if (selected) palette.accent else palette.cardStroke,
-            strokeWidthDp = 1f
+            strokeWidthDp = if (selected) 1.5f else 1f
+        )
+    }
+
+    fun createDialogRowDrawable(
+        context: Context,
+        palette: GlassPalette,
+        selected: Boolean = false
+    ): Drawable {
+        return buildRoundedDrawable(
+            context = context,
+            cornerRadiusDp = 14f,
+            fillColor = if (selected) palette.cardSelectedFill else palette.cardFill,
+            strokeColor = if (selected) palette.accent else palette.cardStroke,
+            strokeWidthDp = if (selected) 1.5f else 1f
         )
     }
 
     fun createGlassPillDrawable(context: Context, palette: GlassPalette): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = "pill",
             cornerRadiusDp = 999f,
             fillColor = palette.pillFill,
             strokeColor = palette.pillStroke,
@@ -480,20 +479,18 @@ object ThemeManager {
     }
 
     fun createChipActiveDrawable(context: Context, palette: GlassPalette): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = "chip_active",
             cornerRadiusDp = 999f,
             fillColor = palette.accent,
-            strokeColor = 0x4DFFFFFF,
-            strokeWidthDp = 1f
+            strokeColor = 0x33FFFFFF,
+            strokeWidthDp = 0.75f
         )
     }
 
     fun createChipInactiveDrawable(context: Context, palette: GlassPalette): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = "chip_inactive",
             cornerRadiusDp = 999f,
             fillColor = palette.chipInactiveFill,
             strokeColor = palette.chipInactiveStroke,
@@ -502,21 +499,19 @@ object ThemeManager {
     }
 
     fun createFabDrawable(context: Context, palette: GlassPalette): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = "fab",
             cornerRadiusDp = 999f,
             fillColor = palette.accent,
-            strokeColor = 0x66FFFFFF,
-            strokeWidthDp = 1f
+            strokeColor = 0x44FFFFFF,
+            strokeWidthDp = 0.75f
         )
     }
 
     fun createSheetDrawable(context: Context, palette: GlassPalette): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = "sheet",
-            cornerRadiusDp = 28f,
+            cornerRadiusDp = 24f,
             fillColor = palette.sheetFill,
             strokeColor = palette.sheetStroke,
             strokeWidthDp = 1f
@@ -524,10 +519,9 @@ object ThemeManager {
     }
 
     fun createBadgeDrawable(context: Context, palette: GlassPalette): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = "badge",
-            cornerRadiusDp = 15f,
+            cornerRadiusDp = 14f,
             fillColor = palette.accentSoft,
             strokeColor = palette.cardStroke,
             strokeWidthDp = 1f
@@ -535,10 +529,21 @@ object ThemeManager {
     }
 
     fun createTagDrawable(context: Context, bgColor: Int): Drawable {
-        return obtainRoundedDrawable(
+        return buildRoundedDrawable(
             context = context,
-            key = "tag",
             cornerRadiusDp = 999f,
+            fillColor = bgColor
+        )
+    }
+
+    fun createRoundedRectDrawable(
+        context: Context,
+        bgColor: Int,
+        cornerRadiusDp: Float
+    ): Drawable {
+        return buildRoundedDrawable(
+            context = context,
+            cornerRadiusDp = cornerRadiusDp,
             fillColor = bgColor
         )
     }

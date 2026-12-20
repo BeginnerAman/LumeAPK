@@ -205,7 +205,7 @@ class ApkListAdapter(
 
             val cardBg = ThemeManager.createGlassCardDrawable(ctx, pal, selected = isSelected)
             binding.cardRoot.background =
-                ThemeManager.wrapWithRipple(ctx, cardBg, 22f, pal)
+                ThemeManager.wrapWithRipple(ctx, cardBg, 18f, pal)
 
             if (isSelected) {
                 binding.selectOverlay.visibility = View.VISIBLE
