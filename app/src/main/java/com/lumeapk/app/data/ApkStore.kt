@@ -8,17 +8,24 @@ import com.lumeapk.app.model.ApkSource
 import com.lumeapk.app.model.InstallStatus
 import com.lumeapk.app.model.SortOrder
 import com.lumeapk.app.model.ThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 class ApkStore(context: Context) {
 
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val cacheFile: File = File(appContext.cacheDir, CACHE_FILE_NAME)
+    private val cacheWriteLock = Any()
 
     companion object {
         private const val PREFS_NAME = "lume_apk_store"
-        private const val KEY_CACHED_APKS = "cached_apks_v2"
+        private const val CACHE_FILE_NAME = "apks_cache_v2.json"
+        private const val KEY_CACHED_APKS_LEGACY = "cached_apks_v2"
         private const val KEY_IMPORTED_URIS = "imported_uris_v1"
         private const val KEY_SORT_ORDER = "sort_order_v1"
         private const val KEY_DATE_GROUPING = "date_grouping_v1"
@@ -93,8 +100,82 @@ class ApkStore(context: Context) {
         prefs.edit().putString(KEY_IMPORTED_URIS, arr.toString()).apply()
     }
 
+    suspend fun getCachedApksAsync(): List<ApkItem> = withContext(Dispatchers.IO) {
+        getCachedApks()
+    }
+
+    suspend fun saveCachedApksAsync(apks: List<ApkItem>) = withContext(Dispatchers.IO) {
+        saveCachedApks(apks)
+    }
+
     fun getCachedApks(): List<ApkItem> {
-        val raw = prefs.getString(KEY_CACHED_APKS, null) ?: return emptyList()
+        val raw = synchronized(cacheWriteLock) {
+            if (cacheFile.exists() && cacheFile.canRead()) {
+                runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrNull()
+            } else {
+                // One-time migration from legacy SharedPreferences JSON blob
+                val legacy = prefs.getString(KEY_CACHED_APKS_LEGACY, null)
+                if (!legacy.isNullOrBlank()) {
+                    writeCacheAtomically(legacy)
+                    prefs.edit().remove(KEY_CACHED_APKS_LEGACY).apply()
+                }
+                legacy
+            }
+        } ?: return emptyList()
+
+        return parseCachedApksJson(raw)
+    }
+
+    fun saveCachedApks(apks: List<ApkItem>) {
+        val arr = JSONArray()
+        apks.forEach { item ->
+            val o = JSONObject().apply {
+                put("id", item.id)
+                put("fileName", item.fileName)
+                put("displayName", item.displayName)
+                put("packageName", item.packageName)
+                put("versionName", item.versionName)
+                put("versionCode", item.versionCode)
+                put("minSdk", item.minSdk)
+                put("targetSdk", item.targetSdk)
+                put("fileSize", item.fileSize)
+                put("lastModified", item.lastModified)
+                put("filePath", item.filePath ?: "")
+                put("contentUri", item.contentUri ?: "")
+                put("mediaStoreId", item.mediaStoreId)
+                put("source", item.source.name)
+                put("folderName", item.folderName)
+                put("installStatus", item.installStatus.name)
+                put("installedVersionName", item.installedVersionName ?: "")
+                if (item.installedVersionCode != null) {
+                    put("installedVersionCode", item.installedVersionCode)
+                }
+                put("isDuplicate", item.isDuplicate)
+                put("isCorrupt", item.isCorrupt)
+            }
+            arr.put(o)
+        }
+        synchronized(cacheWriteLock) {
+            writeCacheAtomically(arr.toString())
+        }
+    }
+
+    private fun writeCacheAtomically(json: String) {
+        runCatching {
+            val parent = cacheFile.parentFile
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs()
+            }
+            val tmpFile = File(parent ?: appContext.cacheDir, "${CACHE_FILE_NAME}.tmp")
+            tmpFile.writeText(json, Charsets.UTF_8)
+            if (!tmpFile.renameTo(cacheFile)) {
+                cacheFile.writeText(json, Charsets.UTF_8)
+                tmpFile.delete()
+            }
+        }
+    }
+
+    private fun parseCachedApksJson(raw: String): List<ApkItem> {
         return try {
             val arr = JSONArray(raw)
             buildList {
@@ -141,37 +222,5 @@ class ApkStore(context: Context) {
         } catch (_: Exception) {
             emptyList()
         }
-    }
-
-    fun saveCachedApks(apks: List<ApkItem>) {
-        val arr = JSONArray()
-        apks.forEach { item ->
-            val o = JSONObject().apply {
-                put("id", item.id)
-                put("fileName", item.fileName)
-                put("displayName", item.displayName)
-                put("packageName", item.packageName)
-                put("versionName", item.versionName)
-                put("versionCode", item.versionCode)
-                put("minSdk", item.minSdk)
-                put("targetSdk", item.targetSdk)
-                put("fileSize", item.fileSize)
-                put("lastModified", item.lastModified)
-                put("filePath", item.filePath ?: "")
-                put("contentUri", item.contentUri ?: "")
-                put("mediaStoreId", item.mediaStoreId)
-                put("source", item.source.name)
-                put("folderName", item.folderName)
-                put("installStatus", item.installStatus.name)
-                put("installedVersionName", item.installedVersionName ?: "")
-                if (item.installedVersionCode != null) {
-                    put("installedVersionCode", item.installedVersionCode)
-                }
-                put("isDuplicate", item.isDuplicate)
-                put("isCorrupt", item.isCorrupt)
-            }
-            arr.put(o)
-        }
-        prefs.edit().putString(KEY_CACHED_APKS, arr.toString()).apply()
     }
 }

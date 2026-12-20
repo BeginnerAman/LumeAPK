@@ -23,4 +23,22 @@
     <string name="save">Save</string>
     <string name="rename">Rename</string>
     <string name="close">Close</string>
+    <string name="corrupt">Corrupt</string>
+    <string name="invalid">Invalid</string>
+    <string name="duplicate">Duplicate</string>
+    <string name="older_copy">Older copy</string>
+    <string name="clear_search">Clear Search</string>
+    <string name="show_all_apks">Show All APKs</string>
+    <string name="rescan_device">Rescan Device</string>
+    <string name="toggle_date_grouping">Toggle date grouping</string>
+    <string name="no_search_results_title">No matching APKs</string>
+    <string name="no_search_results_subtitle">Try a different app name, package, or folder keyword.</string>
+    <string name="no_filter_results_title">Nothing in this filter</string>
+    <string name="no_filter_results_subtitle">Switch back to All to browse every discovered APK.</string>
+    <string name="inspecting_details">Inspecting signature &amp; permissions…</string>
+    <string name="empty_search_clear">Clear search</string>
+    <string name="more_options">More options</string>
+    <string name="theme">Theme</string>
+    <string name="refresh">Refresh</string>
+    <string name="about_app">About LumeAPK</string>
 </resources>

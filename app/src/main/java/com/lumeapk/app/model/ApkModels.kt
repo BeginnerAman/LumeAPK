@@ -68,13 +68,13 @@ enum class SignatureMatch(val label: String) {
     MISMATCH("Different signature (uninstall existing app before installing)")
 }
 
-enum class SortOrder(val label: String) {
-    NEWEST("Newest First"),
-    OLDEST("Oldest First"),
-    NAME_ASC("Name (A–Z)"),
-    NAME_DESC("Name (Z–A)"),
-    LARGEST("Largest First"),
-    SMALLEST("Smallest First");
+enum class SortOrder(val label: String, val shortLabel: String) {
+    NEWEST("Newest First", "New"),
+    OLDEST("Oldest First", "Old"),
+    NAME_ASC("Name (A–Z)", "A–Z"),
+    NAME_DESC("Name (Z–A)", "Z–A"),
+    LARGEST("Largest First", "Large"),
+    SMALLEST("Smallest First", "Small");
 
     companion object {
         fun fromName(name: String?): SortOrder {
@@ -155,6 +155,30 @@ sealed class ApkListRow {
     data class ApkEntry(val item: ApkItem) : ApkListRow()
 }
 
+object ApkRules {
+    fun markDuplicates(items: List<ApkItem>): List<ApkItem> {
+        val duplicateIds = HashSet<String>()
+        items.filter { it.packageName.isNotBlank() }
+            .groupBy { it.packageName }
+            .values
+            .forEach { group ->
+                if (group.size > 1) {
+                    val ordered = group.sortedWith(
+                        compareByDescending<ApkItem> { it.versionCode }
+                            .thenByDescending { it.lastModified }
+                    )
+                    // First one is the newest/primary copy; remaining copies are older or duplicates
+                    ordered.drop(1).forEach { duplicateIds.add(it.id) }
+                }
+            }
+
+        return items.map { item ->
+            val dup = item.id in duplicateIds
+            if (item.isDuplicate == dup) item else item.copy(isDuplicate = dup)
+        }
+    }
+}
+
 object ApkFormatters {
     private val shortDateFormat = ThreadLocal.withInitial {
         SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
@@ -183,15 +207,19 @@ object ApkFormatters {
         val now = Calendar.getInstance()
         val target = Calendar.getInstance().apply { timeInMillis = millis }
 
-        val todayStart = Calendar.getInstance().apply {
+        val todayCal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
+        }
+        val todayStart = todayCal.timeInMillis
+        val yesterdayStart = (todayCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -1)
         }.timeInMillis
-
-        val yesterdayStart = todayStart - 24L * 60L * 60L * 1000L
-        val weekStart = todayStart - 6L * 24L * 60L * 60L * 1000L
+        val weekStart = (todayCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -6)
+        }.timeInMillis
 
         return when {
             millis >= todayStart -> "Today"

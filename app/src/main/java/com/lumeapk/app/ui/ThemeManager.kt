@@ -3,13 +3,17 @@ package com.lumeapk.app.ui
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.util.LruCache
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import com.lumeapk.app.data.ApkStore
@@ -313,6 +317,84 @@ object ThemeManager {
 
     private var currentAmbientColors: IntArray? = null
     private var ambientAnimator: ValueAnimator? = null
+    private val drawableStateCache = LruCache<String, Drawable.ConstantState>(96)
+
+    fun cancelAmbientAnimation() {
+        ambientAnimator?.cancel()
+        ambientAnimator = null
+    }
+
+    private fun obtainRoundedDrawable(
+        context: Context,
+        key: String,
+        cornerRadiusDp: Float,
+        fillColor: Int,
+        strokeColor: Int = Color.TRANSPARENT,
+        strokeWidthDp: Float = 0f
+    ): Drawable {
+        val densityBits = context.resources.displayMetrics.density.toBits()
+        val cacheKey = "${key}_${densityBits}_${fillColor}_${strokeColor}_${cornerRadiusDp}_$strokeWidthDp"
+        val cached = drawableStateCache.get(cacheKey)
+        if (cached != null) {
+            return cached.newDrawable(context.resources).mutate()
+        }
+        val drawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, cornerRadiusDp).toFloat()
+            setColor(fillColor)
+            if (strokeWidthDp > 0f) {
+                setStroke(dp(context, strokeWidthDp), strokeColor)
+            }
+        }
+        drawable.constantState?.let { drawableStateCache.put(cacheKey, it) }
+        return drawable
+    }
+
+    fun wrapWithRipple(
+        context: Context,
+        content: Drawable,
+        cornerRadiusDp: Float,
+        palette: GlassPalette,
+        onAccent: Boolean = false
+    ): Drawable {
+        val rippleColor = when {
+            onAccent -> 0x44FFFFFF
+            palette.isDark -> 0x2EFFFFFF
+            else -> Color.argb(
+                36,
+                Color.red(palette.accent),
+                Color.green(palette.accent),
+                Color.blue(palette.accent)
+            )
+        }
+        val mask = obtainRoundedDrawable(
+            context = context,
+            key = "mask",
+            cornerRadiusDp = cornerRadiusDp,
+            fillColor = Color.WHITE
+        )
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask)
+    }
+
+    fun createBorderlessRipple(context: Context, palette: GlassPalette): Drawable {
+        val rippleColor = if (palette.isDark) {
+            0x2EFFFFFF
+        } else {
+            Color.argb(
+                36,
+                Color.red(palette.accent),
+                Color.green(palette.accent),
+                Color.blue(palette.accent)
+            )
+        }
+        val mask = obtainRoundedDrawable(
+            context = context,
+            key = "mask_circle",
+            cornerRadiusDp = 999f,
+            fillColor = Color.WHITE
+        )
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask)
+    }
 
     fun isSystemDarkMode(context: Context): Boolean {
         val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -375,78 +457,90 @@ object ThemeManager {
         context: Context,
         palette: GlassPalette,
         selected: Boolean = false
-    ): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 22f).toFloat()
-            setColor(if (selected) palette.cardSelectedFill else palette.cardFill)
-            setStroke(
-                dp(context, 1f),
-                if (selected) palette.accent else palette.cardStroke
-            )
-        }
+    ): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = if (selected) "card_sel" else "card",
+            cornerRadiusDp = 22f,
+            fillColor = if (selected) palette.cardSelectedFill else palette.cardFill,
+            strokeColor = if (selected) palette.accent else palette.cardStroke,
+            strokeWidthDp = 1f
+        )
     }
 
-    fun createGlassPillDrawable(context: Context, palette: GlassPalette): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 999f).toFloat()
-            setColor(palette.pillFill)
-            setStroke(dp(context, 1f), palette.pillStroke)
-        }
+    fun createGlassPillDrawable(context: Context, palette: GlassPalette): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = "pill",
+            cornerRadiusDp = 999f,
+            fillColor = palette.pillFill,
+            strokeColor = palette.pillStroke,
+            strokeWidthDp = 1f
+        )
     }
 
-    fun createChipActiveDrawable(context: Context, palette: GlassPalette): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 999f).toFloat()
-            setColor(palette.accent)
-            setStroke(dp(context, 1f), Color.parseColor("#4DFFFFFF"))
-        }
+    fun createChipActiveDrawable(context: Context, palette: GlassPalette): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = "chip_active",
+            cornerRadiusDp = 999f,
+            fillColor = palette.accent,
+            strokeColor = 0x4DFFFFFF,
+            strokeWidthDp = 1f
+        )
     }
 
-    fun createChipInactiveDrawable(context: Context, palette: GlassPalette): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 999f).toFloat()
-            setColor(palette.chipInactiveFill)
-            setStroke(dp(context, 1f), palette.chipInactiveStroke)
-        }
+    fun createChipInactiveDrawable(context: Context, palette: GlassPalette): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = "chip_inactive",
+            cornerRadiusDp = 999f,
+            fillColor = palette.chipInactiveFill,
+            strokeColor = palette.chipInactiveStroke,
+            strokeWidthDp = 1f
+        )
     }
 
-    fun createFabDrawable(context: Context, palette: GlassPalette): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 999f).toFloat()
-            setColor(palette.accent)
-            setStroke(dp(context, 1f), Color.parseColor("#66FFFFFF"))
-        }
+    fun createFabDrawable(context: Context, palette: GlassPalette): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = "fab",
+            cornerRadiusDp = 999f,
+            fillColor = palette.accent,
+            strokeColor = 0x66FFFFFF,
+            strokeWidthDp = 1f
+        )
     }
 
-    fun createSheetDrawable(context: Context, palette: GlassPalette): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 28f).toFloat()
-            setColor(palette.sheetFill)
-            setStroke(dp(context, 1f), palette.sheetStroke)
-        }
+    fun createSheetDrawable(context: Context, palette: GlassPalette): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = "sheet",
+            cornerRadiusDp = 28f,
+            fillColor = palette.sheetFill,
+            strokeColor = palette.sheetStroke,
+            strokeWidthDp = 1f
+        )
     }
 
-    fun createBadgeDrawable(context: Context, palette: GlassPalette): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 15f).toFloat()
-            setColor(palette.accentSoft)
-            setStroke(dp(context, 1f), palette.cardStroke)
-        }
+    fun createBadgeDrawable(context: Context, palette: GlassPalette): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = "badge",
+            cornerRadiusDp = 15f,
+            fillColor = palette.accentSoft,
+            strokeColor = palette.cardStroke,
+            strokeWidthDp = 1f
+        )
     }
 
-    fun createTagDrawable(context: Context, bgColor: Int): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(context, 999f).toFloat()
-            setColor(bgColor)
-        }
+    fun createTagDrawable(context: Context, bgColor: Int): Drawable {
+        return obtainRoundedDrawable(
+            context = context,
+            key = "tag",
+            cornerRadiusDp = 999f,
+            fillColor = bgColor
+        )
     }
 
     fun performThemeSwitchHaptic(context: Context) {

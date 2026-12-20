@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 
 class ApkListAdapter(
     private val scope: CoroutineScope,
+    private val onDetailsClick: (ApkItem) -> Unit,
     private val onInstallClick: (ApkItem) -> Unit,
     private val onMoreClick: (ApkItem) -> Unit,
     private val onLongPress: (ApkItem) -> Unit,
@@ -29,6 +30,8 @@ class ApkListAdapter(
     companion object {
         const val VIEW_TYPE_HEADER = 0
         const val VIEW_TYPE_APK = 1
+        private const val PAYLOAD_VISUAL_STATE = "visual_state"
+        private const val PAYLOAD_SELECTION = "selection"
 
         private val DIFF_CALLBACK = object : DiffUtil.ItemCallback<ApkListRow>() {
             override fun areItemsTheSame(oldItem: ApkListRow, newItem: ApkListRow): Boolean {
@@ -56,14 +59,30 @@ class ApkListAdapter(
         isSelectionMode: Boolean,
         selected: Set<String>
     ) {
-        val changed = palette != glassPalette ||
-            selectionMode != isSelectionMode ||
-            selectedIds != selected
+        val styleChanged = palette != glassPalette || selectionMode != isSelectionMode
+        val oldSelected = selectedIds
+        val selectionChanged = oldSelected != selected
+
         palette = glassPalette
         selectionMode = isSelectionMode
         selectedIds = selected.toSet()
-        if (changed) {
-            notifyDataSetChanged()
+
+        if (itemCount == 0) return
+
+        when {
+            styleChanged -> {
+                notifyItemRangeChanged(0, itemCount, PAYLOAD_VISUAL_STATE)
+            }
+            selectionChanged -> {
+                val changedIds = (oldSelected - selectedIds) + (selectedIds - oldSelected)
+                val list = currentList
+                for (i in list.indices) {
+                    val row = list[i]
+                    if (row is ApkListRow.ApkEntry && row.item.id in changedIds) {
+                        notifyItemChanged(i, PAYLOAD_SELECTION)
+                    }
+                }
+            }
         }
     }
 
@@ -93,11 +112,47 @@ class ApkListAdapter(
         }
     }
 
+    override fun onBindViewHolder(
+        holder: RecyclerView.ViewHolder,
+        position: Int,
+        payloads: MutableList<Any>
+    ) {
+        if (payloads.isEmpty()) {
+            onBindViewHolder(holder, position)
+            return
+        }
+        val row = getItem(position)
+        when (row) {
+            is ApkListRow.DateHeader -> (holder as HeaderViewHolder).applyPalette()
+            is ApkListRow.ApkEntry -> {
+                val apkHolder = holder as ApkViewHolder
+                if (payloads.contains(PAYLOAD_VISUAL_STATE)) {
+                    apkHolder.bindVisualState(row.item)
+                } else if (payloads.contains(PAYLOAD_SELECTION)) {
+                    apkHolder.bindSelectionOnly(row.item)
+                } else {
+                    apkHolder.bind(row.item)
+                }
+            }
+        }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        if (holder is ApkViewHolder) {
+            holder.cancelPendingIcon()
+        }
+        super.onViewRecycled(holder)
+    }
+
     inner class HeaderViewHolder(
         private val binding: ItemDateHeaderBinding
     ) : RecyclerView.ViewHolder(binding.root) {
         fun bind(row: ApkListRow.DateHeader) {
             binding.tvDateHeader.text = row.title
+            applyPalette()
+        }
+
+        fun applyPalette() {
             palette?.let { binding.tvDateHeader.setTextColor(it.textSecondary) }
         }
     }
@@ -106,70 +161,52 @@ class ApkListAdapter(
         private val binding: ItemApkBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        private var boundItem: ApkItem? = null
         private var boundId: String? = null
         private var iconJob: Job? = null
 
-        fun bind(item: ApkItem) {
+        init {
+            binding.cardRoot.setOnClickListener {
+                val item = boundItem ?: return@setOnClickListener
+                if (selectionMode) {
+                    onToggleSelect(item)
+                } else {
+                    onDetailsClick(item)
+                }
+            }
+
+            binding.cardRoot.setOnLongClickListener {
+                val item = boundItem ?: return@setOnLongClickListener false
+                onLongPress(item)
+                true
+            }
+
+            binding.btnQuickInstall.setOnClickListener {
+                val item = boundItem ?: return@setOnClickListener
+                if (!selectionMode && !item.isCorrupt) onInstallClick(item)
+            }
+
+            binding.btnMore.setOnClickListener {
+                val item = boundItem ?: return@setOnClickListener
+                if (!selectionMode) onMoreClick(item)
+            }
+        }
+
+        fun cancelPendingIcon() {
+            iconJob?.cancel()
+            iconJob = null
+        }
+
+        fun bindSelectionOnly(item: ApkItem) {
             val pal = palette ?: return
             val ctx = binding.root.context
+            boundItem = item
             val isSelected = selectionMode && selectedIds.contains(item.id)
 
-            boundId = item.id
-            iconJob?.cancel()
-
+            val cardBg = ThemeManager.createGlassCardDrawable(ctx, pal, selected = isSelected)
             binding.cardRoot.background =
-                ThemeManager.createGlassCardDrawable(ctx, pal, selected = isSelected)
-            binding.iconContainer.background = ThemeManager.createBadgeDrawable(ctx, pal)
+                ThemeManager.wrapWithRipple(ctx, cardBg, 22f, pal)
 
-            binding.tvAppName.text = item.effectiveLabel
-            binding.tvAppName.setTextColor(pal.textPrimary)
-
-            binding.tvPackageName.text = item.packageName.ifBlank { item.fileName }
-            binding.tvPackageName.setTextColor(pal.textSecondary)
-
-            binding.tvMeta.text = item.shortVersionLine
-            binding.tvMeta.setTextColor(pal.textSecondary)
-
-            // Folder badge
-            binding.tvFolderBadge.text = item.folderName
-            binding.tvFolderBadge.background = ThemeManager.createTagDrawable(ctx, pal.accentSoft)
-            binding.tvFolderBadge.setTextColor(pal.accent)
-
-            // Duplicate / older copy badge
-            if (item.isDuplicate) {
-                binding.tvDuplicateBadge.visibility = View.VISIBLE
-                binding.tvDuplicateBadge.background =
-                    ThemeManager.createTagDrawable(ctx, pal.statusOlderBg)
-                binding.tvDuplicateBadge.setTextColor(pal.statusOlderFg)
-            } else {
-                binding.tvDuplicateBadge.visibility = View.GONE
-            }
-
-            // Install status pill
-            val (statusBg, statusFg) = when (item.installStatus) {
-                InstallStatus.INSTALLED -> pal.statusInstalledBg to pal.statusInstalledFg
-                InstallStatus.UPDATE_AVAILABLE -> pal.statusUpdateBg to pal.statusUpdateFg
-                InstallStatus.OLDER_VERSION -> pal.statusOlderBg to pal.statusOlderFg
-                InstallStatus.NOT_INSTALLED -> pal.statusNeutralBg to pal.statusNeutralFg
-            }
-            binding.tvInstallStatus.text = item.installStatus.badgeLabel
-            binding.tvInstallStatus.background = ThemeManager.createTagDrawable(ctx, statusBg)
-            binding.tvInstallStatus.setTextColor(statusFg)
-
-            // Quick Install & More buttons
-            if (selectionMode) {
-                binding.btnQuickInstall.visibility = View.GONE
-                binding.btnMore.visibility = View.GONE
-            } else {
-                binding.btnQuickInstall.visibility = View.VISIBLE
-                binding.btnMore.visibility = View.VISIBLE
-                binding.btnQuickInstall.text = item.installStatus.quickActionLabel
-                binding.btnQuickInstall.background = ThemeManager.createChipActiveDrawable(ctx, pal)
-                binding.btnQuickInstall.setTextColor(Color.WHITE)
-                binding.btnMore.setColorFilter(pal.textSecondary)
-            }
-
-            // Selection checkmark overlay
             if (isSelected) {
                 binding.selectOverlay.visibility = View.VISIBLE
                 binding.selectOverlay.background = ThemeManager.createTagDrawable(ctx, pal.accent)
@@ -177,12 +214,110 @@ class ApkListAdapter(
             } else {
                 binding.selectOverlay.visibility = View.GONE
             }
+        }
 
-            // Cached or async APK icon loading
+        fun bindVisualState(item: ApkItem) {
+            val pal = palette ?: return
+            val ctx = binding.root.context
+            boundItem = item
+
+            bindSelectionOnly(item)
+            binding.iconContainer.background = ThemeManager.createBadgeDrawable(ctx, pal)
+            binding.tvAppName.setTextColor(pal.textPrimary)
+            binding.tvPackageName.setTextColor(pal.textSecondary)
+            binding.tvMeta.setTextColor(pal.textSecondary)
+
+            binding.tvFolderBadge.background = ThemeManager.createTagDrawable(ctx, pal.accentSoft)
+            binding.tvFolderBadge.setTextColor(pal.accent)
+
+            if (item.isDuplicate) {
+                binding.tvDuplicateBadge.background =
+                    ThemeManager.createTagDrawable(ctx, pal.statusOlderBg)
+                binding.tvDuplicateBadge.setTextColor(pal.statusOlderFg)
+            }
+
+            val (statusBg, statusFg) = if (item.isCorrupt) {
+                val errBg = Color.argb(
+                    38,
+                    Color.red(pal.destructive),
+                    Color.green(pal.destructive),
+                    Color.blue(pal.destructive)
+                )
+                errBg to pal.destructive
+            } else {
+                when (item.installStatus) {
+                    InstallStatus.INSTALLED -> pal.statusInstalledBg to pal.statusInstalledFg
+                    InstallStatus.UPDATE_AVAILABLE -> pal.statusUpdateBg to pal.statusUpdateFg
+                    InstallStatus.OLDER_VERSION -> pal.statusOlderBg to pal.statusOlderFg
+                    InstallStatus.NOT_INSTALLED -> pal.statusNeutralBg to pal.statusNeutralFg
+                }
+            }
+            binding.tvInstallStatus.background = ThemeManager.createTagDrawable(ctx, statusBg)
+            binding.tvInstallStatus.setTextColor(statusFg)
+
+            if (selectionMode) {
+                binding.btnQuickInstall.visibility = View.GONE
+                binding.btnMore.visibility = View.GONE
+            } else {
+                binding.btnQuickInstall.visibility = View.VISIBLE
+                binding.btnMore.visibility = View.VISIBLE
+                if (item.isCorrupt) {
+                    binding.btnQuickInstall.isEnabled = false
+                    binding.btnQuickInstall.text = ctx.getString(R.string.invalid)
+                    binding.btnQuickInstall.background =
+                        ThemeManager.createTagDrawable(ctx, pal.statusNeutralBg)
+                    binding.btnQuickInstall.setTextColor(pal.textSecondary)
+                    binding.btnQuickInstall.alpha = 0.72f
+                } else {
+                    binding.btnQuickInstall.isEnabled = true
+                    binding.btnQuickInstall.alpha = 1f
+                    binding.btnQuickInstall.text = item.installStatus.quickActionLabel
+                    val activeBg = ThemeManager.createChipActiveDrawable(ctx, pal)
+                    binding.btnQuickInstall.background =
+                        ThemeManager.wrapWithRipple(ctx, activeBg, 999f, pal, onAccent = true)
+                    binding.btnQuickInstall.setTextColor(Color.WHITE)
+                }
+                binding.btnMore.background = ThemeManager.createBorderlessRipple(ctx, pal)
+                binding.btnMore.setColorFilter(pal.textSecondary)
+            }
+
+            // Re-tint placeholder icon if bitmap not yet loaded
+            if (ApkScanner.getCachedIcon(item) == null && iconJob == null) {
+                binding.ivAppIcon.setColorFilter(pal.accent)
+            }
+        }
+
+        fun bind(item: ApkItem) {
+            val pal = palette ?: return
+            val ctx = binding.root.context
+
+            boundItem = item
+            boundId = item.id
+            cancelPendingIcon()
+
+            binding.tvAppName.text = item.effectiveLabel
+            binding.tvPackageName.text = item.packageName.ifBlank { item.fileName }
+            binding.tvMeta.text = item.shortVersionLine
+            binding.tvFolderBadge.text = item.folderName
+            binding.tvDuplicateBadge.visibility = if (item.isDuplicate) View.VISIBLE else View.GONE
+            binding.tvDuplicateBadge.text = ctx.getString(
+                if (item.installStatus == InstallStatus.OLDER_VERSION) {
+                    R.string.older_copy
+                } else {
+                    R.string.duplicate
+                }
+            )
+            binding.tvInstallStatus.text = if (item.isCorrupt) {
+                ctx.getString(R.string.corrupt)
+            } else {
+                item.installStatus.badgeLabel
+            }
+
+            // Cached or async scaled Bitmap APK icon loading
             val cachedIcon = ApkScanner.getCachedIcon(item)
             if (cachedIcon != null) {
                 binding.ivAppIcon.clearColorFilter()
-                binding.ivAppIcon.setImageDrawable(cachedIcon)
+                binding.ivAppIcon.setImageBitmap(cachedIcon)
             } else {
                 binding.ivAppIcon.setImageResource(R.drawable.ic_apk_badge)
                 binding.ivAppIcon.setColorFilter(pal.accent)
@@ -190,31 +325,15 @@ class ApkListAdapter(
                     val loaded = ApkScanner.loadIconForItem(ctx, item)
                     if (loaded != null && boundId == item.id) {
                         binding.ivAppIcon.clearColorFilter()
-                        binding.ivAppIcon.setImageDrawable(loaded)
+                        binding.ivAppIcon.setImageBitmap(loaded)
+                    }
+                    if (boundId == item.id) {
+                        iconJob = null
                     }
                 }
             }
 
-            binding.cardRoot.setOnClickListener {
-                if (selectionMode) {
-                    onToggleSelect(item)
-                } else {
-                    onInstallClick(item)
-                }
-            }
-
-            binding.cardRoot.setOnLongClickListener {
-                onLongPress(item)
-                true
-            }
-
-            binding.btnQuickInstall.setOnClickListener {
-                if (!selectionMode) onInstallClick(item)
-            }
-
-            binding.btnMore.setOnClickListener {
-                if (!selectionMode) onMoreClick(item)
-            }
+            bindVisualState(item)
         }
     }
 }

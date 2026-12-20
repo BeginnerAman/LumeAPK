@@ -23,10 +23,26 @@ class FilterChipAdapter(
         selected: ApkFilter,
         glassPalette: GlassPalette
     ) {
+        val oldChips = chips
+        val oldSelected = selectedFilter
+        val oldPalette = palette
+
         chips = newChips
         selectedFilter = selected
         palette = glassPalette
-        notifyDataSetChanged()
+
+        if (oldChips.size != newChips.size || oldPalette != glassPalette) {
+            notifyDataSetChanged()
+            return
+        }
+
+        for (i in newChips.indices) {
+            val changed = oldChips[i] != newChips[i] ||
+                (oldChips[i].filter == oldSelected) != (newChips[i].filter == selected)
+            if (changed) {
+                notifyItemChanged(i)
+            }
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ChipViewHolder {
@@ -48,13 +64,22 @@ class FilterChipAdapter(
         private val binding: ItemCategoryChipBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
+        private var boundFilter: ApkFilter? = null
+
+        init {
+            binding.chipContainer.setOnClickListener {
+                boundFilter?.let(onFilterClick)
+            }
+        }
+
         fun bind(chip: FilterChipItem) {
             val pal = palette ?: return
+            boundFilter = chip.filter
             val isSelected = chip.filter == selectedFilter
 
             binding.tvChipTitle.text = chip.filter.label
             binding.tvChipTitle.setTypeface(
-                binding.tvChipTitle.typeface,
+                null,
                 if (isSelected) Typeface.BOLD else Typeface.NORMAL
             )
 
@@ -65,19 +90,20 @@ class FilterChipAdapter(
                 binding.tvChipCount.visibility = View.GONE
             }
 
+            val ctx = binding.root.context
             if (isSelected) {
+                val activeBg = ThemeManager.createChipActiveDrawable(ctx, pal)
                 binding.chipContainer.background =
-                    ThemeManager.createChipActiveDrawable(binding.root.context, pal)
+                    ThemeManager.wrapWithRipple(ctx, activeBg, 999f, pal, onAccent = true)
                 binding.tvChipTitle.setTextColor(Color.WHITE)
-                binding.tvChipCount.setTextColor(Color.parseColor("#E0FFFFFF"))
+                binding.tvChipCount.setTextColor(0xE0FFFFFF.toInt())
             } else {
+                val inactiveBg = ThemeManager.createChipInactiveDrawable(ctx, pal)
                 binding.chipContainer.background =
-                    ThemeManager.createChipInactiveDrawable(binding.root.context, pal)
+                    ThemeManager.wrapWithRipple(ctx, inactiveBg, 999f, pal)
                 binding.tvChipTitle.setTextColor(pal.textPrimary)
                 binding.tvChipCount.setTextColor(pal.textSecondary)
             }
-
-            binding.chipContainer.setOnClickListener { onFilterClick(chip.filter) }
         }
     }
 }

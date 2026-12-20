@@ -4,6 +4,7 @@ import android.Manifest
 import android.animation.ObjectAnimator
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
@@ -14,6 +15,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.animation.LinearInterpolator
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -41,9 +43,14 @@ import com.lumeapk.app.model.SortOrder
 import com.lumeapk.app.ui.ApkListAdapter
 import com.lumeapk.app.ui.FilterChipAdapter
 import com.lumeapk.app.ui.GlassDialogs
+import com.lumeapk.app.ui.GlassPalette
 import com.lumeapk.app.ui.ThemeManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -67,11 +74,18 @@ class MainActivity : AppCompatActivity() {
     private var isBatchInstalling = false
 
     private val pendingDeleteQueue = ArrayDeque<ApkItem>()
+    private val deletedIdsInBatch = HashSet<String>()
     private var currentDeleteCandidate: ApkItem? = null
     private var deletedInBatchCount = 0
 
     private var refreshAnimator: ObjectAnimator? = null
+    private var searchJob: Job? = null
+    private var rebuildJob: Job? = null
     private var isScanning = false
+    private var lastAppliedPalette: GlassPalette? = null
+    private var lastAppliedSelectionMode: Boolean? = null
+    private var shouldRefreshStatusesOnResume = false
+    private var lastStatusRefreshMs = 0L
     private var baseMainPadTop = 0
     private var baseMainPadLeft = 0
     private var baseMainPadRight = 0
@@ -132,12 +146,19 @@ class MainActivity : AppCompatActivity() {
                 val retry = ApkScanner.deleteApk(this@MainActivity, store, candidate)
                 if (retry is DeleteResult.Deleted) {
                     deletedInBatchCount++
+                    deletedIdsInBatch.add(candidate.id)
                 }
                 processNextPendingDelete()
             }
         } else {
             processNextPendingDelete()
         }
+    }
+
+    companion object {
+        private const val STATE_SELECTION_MODE = "state_selection_mode"
+        private const val STATE_SELECTED_IDS = "state_selected_ids"
+        private const val STATE_SEARCH_QUERY = "state_search_query"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -151,23 +172,56 @@ class MainActivity : AppCompatActivity() {
         sortOrder = store.getSortOrder()
         dateGroupingEnabled = store.isDateGroupingEnabled()
 
+        // Restore UI state across configuration changes (rotation)
+        if (savedInstanceState != null) {
+            isSelectionMode = savedInstanceState.getBoolean(STATE_SELECTION_MODE, false)
+            savedInstanceState.getStringArrayList(STATE_SELECTED_IDS)?.let { ids ->
+                selectedIds.clear()
+                selectedIds.addAll(ids)
+            }
+            searchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY, "")
+        }
+
         setupWindowInsets()
         setupRecyclerViews()
         setupListeners()
         setupBackNavigation()
 
+        if (searchQuery.isNotEmpty()) {
+            binding.etSearch.setText(searchQuery)
+            binding.etSearch.setSelection(searchQuery.length)
+            binding.btnClearSearch.visibility = View.VISIBLE
+        }
+        if (isSelectionMode) {
+            binding.btnSelectMode.text = getString(R.string.done)
+            binding.selectionBar.visibility = View.VISIBLE
+            updateSelectionBar()
+        }
+
         applyCurrentTheme(animate = false)
 
-        // Instant cache-first startup
-        allApks = store.getCachedApks()
-        rebuildUi()
-        updatePermissionBanner()
-
-        // Background device scan
-        refreshApks(showToast = false)
+        // Instant async cache-first startup, then incremental background scan
+        lifecycleScope.launch {
+            val cached = store.getCachedApksAsync()
+            if (cached.isNotEmpty()) {
+                allApks = cached
+                rebuildUi()
+                if (isSelectionMode) {
+                    updateSelectionBar()
+                }
+            }
+            refreshApks(showToast = false)
+        }
 
         // Handle incoming ACTION_VIEW .apk intent if opened from file manager/browser
         handleIncomingIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_SELECTION_MODE, isSelectionMode)
+        outState.putStringArrayList(STATE_SELECTED_IDS, ArrayList(selectedIds))
+        outState.putString(STATE_SEARCH_QUERY, searchQuery)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -176,20 +230,40 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onStop() {
+        super.onStop()
+        shouldRefreshStatusesOnResume = true
+    }
+
     override fun onResume() {
         super.onResume()
         updatePermissionBanner()
-        applyCurrentTheme(animate = false)
-        if (allApks.isNotEmpty()) {
+
+        val palette = ThemeManager.currentPalette(this, store)
+        if (lastAppliedPalette != palette || lastAppliedSelectionMode != isSelectionMode) {
+            applyCurrentTheme(animate = false)
+            rebuildUi()
+        }
+
+        val now = System.currentTimeMillis()
+        val stale = (now - lastStatusRefreshMs) > 60_000L
+        if (allApks.isNotEmpty() && !isScanning && (shouldRefreshStatusesOnResume || stale)) {
+            shouldRefreshStatusesOnResume = false
+            lastStatusRefreshMs = now
             lifecycleScope.launch {
                 val updated = ApkScanner.refreshInstallStatuses(this@MainActivity, allApks)
                 if (updated != allApks) {
                     allApks = updated
-                    store.saveCachedApks(updated)
+                    withContext(Dispatchers.IO) { store.saveCachedApks(updated) }
+                    rebuildUi()
                 }
-                rebuildUi()
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        ApkScanner.trimIconCache(level)
     }
 
     private fun setupWindowInsets() {
@@ -232,6 +306,7 @@ class MainActivity : AppCompatActivity() {
 
         apkAdapter = ApkListAdapter(
             scope = lifecycleScope,
+            onDetailsClick = { item -> showApkDetails(item) },
             onInstallClick = { item -> installApk(item) },
             onMoreClick = { item -> openActionsSheet(item) },
             onLongPress = { item ->
@@ -291,13 +366,36 @@ class MainActivity : AppCompatActivity() {
         binding.etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                searchQuery = s?.toString()?.trim().orEmpty()
+                val nextQuery = s?.toString()?.trim().orEmpty()
                 binding.btnClearSearch.visibility =
-                    if (searchQuery.isEmpty()) View.GONE else View.VISIBLE
-                rebuildUi()
+                    if (nextQuery.isEmpty()) View.GONE else View.VISIBLE
+                if (nextQuery == searchQuery) return
+                searchQuery = nextQuery
+                searchJob?.cancel()
+                if (nextQuery.isEmpty()) {
+                    rebuildUi()
+                } else {
+                    searchJob = lifecycleScope.launch {
+                        delay(150L)
+                        rebuildUi()
+                    }
+                }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+
+        binding.etSearch.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                binding.etSearch.clearFocus()
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.hideSoftInputFromWindow(binding.etSearch.windowToken, 0)
+                searchJob?.cancel()
+                rebuildUi()
+                true
+            } else {
+                false
+            }
+        }
 
         binding.btnClearSearch.setOnClickListener {
             clearSearchAndHideKeyboard()
@@ -306,7 +404,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnDateGroup.setOnClickListener {
             dateGroupingEnabled = !dateGroupingEnabled
             store.setDateGroupingEnabled(dateGroupingEnabled)
-            applyCurrentTheme(animate = false)
+            updateDateGroupPill(ThemeManager.currentPalette(this, store))
             rebuildUi()
         }
 
@@ -324,6 +422,19 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnGrantAccess.setOnClickListener {
             requestFullStorageAccess()
+        }
+
+        binding.btnEmptyAction.setOnClickListener {
+            when {
+                searchQuery.isNotBlank() -> clearSearchAndHideKeyboard()
+                selectedFilter != ApkFilter.ALL -> {
+                    selectedFilter = ApkFilter.ALL
+                    store.setSelectedFilter(ApkFilter.ALL)
+                    rebuildUi()
+                }
+                !ApkScanner.hasFullStorageAccess(this) -> requestFullStorageAccess()
+                else -> refreshApks(showToast = true)
+            }
         }
 
         binding.btnCleanAll.setOnClickListener {
@@ -417,16 +528,24 @@ class MainActivity : AppCompatActivity() {
         binding.ivBadgeIcon.setColorFilter(palette.accent)
         binding.tvSubtitle.setTextColor(palette.textSecondary)
 
-        binding.btnTheme.background = ThemeManager.createGlassPillDrawable(this, palette)
+        binding.btnTheme.background = ThemeManager.wrapWithRipple(
+            this, ThemeManager.createGlassPillDrawable(this, palette), 999f, palette
+        )
         binding.ivTheme.setColorFilter(palette.textPrimary)
 
-        binding.btnRefresh.background = ThemeManager.createGlassPillDrawable(this, palette)
+        binding.btnRefresh.background = ThemeManager.wrapWithRipple(
+            this, ThemeManager.createGlassPillDrawable(this, palette), 999f, palette
+        )
         binding.ivRefresh.setColorFilter(palette.textPrimary)
 
         binding.btnSelectMode.background = if (isSelectionMode) {
-            ThemeManager.createChipActiveDrawable(this, palette)
+            ThemeManager.wrapWithRipple(
+                this, ThemeManager.createChipActiveDrawable(this, palette), 999f, palette, onAccent = true
+            )
         } else {
-            ThemeManager.createGlassPillDrawable(this, palette)
+            ThemeManager.wrapWithRipple(
+                this, ThemeManager.createGlassPillDrawable(this, palette), 999f, palette
+            )
         }
         binding.btnSelectMode.setTextColor(if (isSelectionMode) Color.WHITE else palette.textPrimary)
 
@@ -434,39 +553,38 @@ class MainActivity : AppCompatActivity() {
         binding.ivSearch.setColorFilter(palette.textSecondary)
         binding.etSearch.setTextColor(palette.textPrimary)
         binding.etSearch.setHintTextColor(palette.textSecondary)
+        binding.btnClearSearch.background = ThemeManager.createBorderlessRipple(this, palette)
         binding.btnClearSearch.setColorFilter(palette.textSecondary)
 
-        if (dateGroupingEnabled) {
-            binding.btnDateGroup.background = ThemeManager.createChipActiveDrawable(this, palette)
-            binding.ivDateGroup.setColorFilter(Color.WHITE)
-            binding.tvDateGroup.setTextColor(Color.WHITE)
-        } else {
-            binding.btnDateGroup.background = ThemeManager.createGlassPillDrawable(this, palette)
-            binding.ivDateGroup.setColorFilter(palette.textSecondary)
-            binding.tvDateGroup.setTextColor(palette.textPrimary)
-        }
+        updateDateGroupPill(palette)
+        updateSortPill(palette)
 
-        binding.btnSort.background = ThemeManager.createGlassPillDrawable(this, palette)
-        binding.ivSort.setColorFilter(palette.textSecondary)
-        binding.tvSort.setTextColor(palette.textPrimary)
+        binding.scanProgressBar.indeterminateTintList = ColorStateList.valueOf(palette.accent)
 
         binding.permissionBanner.background = ThemeManager.createGlassCardDrawable(this, palette)
         binding.ivPermissionIcon.setColorFilter(palette.accent)
         binding.tvPermissionTitle.setTextColor(palette.textPrimary)
         binding.tvPermissionDesc.setTextColor(palette.textSecondary)
-        binding.btnGrantAccess.background = ThemeManager.createChipActiveDrawable(this, palette)
+        binding.btnGrantAccess.background = ThemeManager.wrapWithRipple(
+            this, ThemeManager.createChipActiveDrawable(this, palette), 999f, palette, onAccent = true
+        )
 
         binding.cleanBanner.background = ThemeManager.createGlassCardDrawable(this, palette)
         binding.tvCleanTitle.setTextColor(palette.textPrimary)
         binding.tvCleanDesc.setTextColor(palette.textSecondary)
-        binding.btnCleanAll.background = ThemeManager.createTagDrawable(
+        binding.btnCleanAll.background = ThemeManager.wrapWithRipple(
             this,
-            Color.argb(
-                38,
-                Color.red(palette.destructive),
-                Color.green(palette.destructive),
-                Color.blue(palette.destructive)
-            )
+            ThemeManager.createTagDrawable(
+                this,
+                Color.argb(
+                    38,
+                    Color.red(palette.destructive),
+                    Color.green(palette.destructive),
+                    Color.blue(palette.destructive)
+                )
+            ),
+            999f,
+            palette
         )
         binding.btnCleanAll.setTextColor(palette.destructive)
 
@@ -474,24 +592,64 @@ class MainActivity : AppCompatActivity() {
         binding.ivEmptyIcon.setColorFilter(palette.accent)
         binding.tvEmptyTitle.setTextColor(palette.textPrimary)
         binding.tvEmptySubtitle.setTextColor(palette.textSecondary)
+        binding.btnEmptyAction.background = ThemeManager.wrapWithRipple(
+            this, ThemeManager.createChipActiveDrawable(this, palette), 999f, palette, onAccent = true
+        )
 
         binding.selectionBar.background = ThemeManager.createSheetDrawable(this, palette)
         binding.tvSelectionCount.setTextColor(palette.textPrimary)
-        binding.btnSelectAll.background = ThemeManager.createGlassPillDrawable(this, palette)
+        binding.btnSelectAll.background = ThemeManager.wrapWithRipple(
+            this, ThemeManager.createGlassPillDrawable(this, palette), 999f, palette
+        )
         binding.btnSelectAll.setTextColor(palette.textPrimary)
-        binding.btnBulkInstall.background = ThemeManager.createChipActiveDrawable(this, palette)
-        binding.btnBulkDelete.background = ThemeManager.createTagDrawable(
+        binding.btnBulkInstall.background = ThemeManager.wrapWithRipple(
+            this, ThemeManager.createChipActiveDrawable(this, palette), 999f, palette, onAccent = true
+        )
+        binding.btnBulkDelete.background = ThemeManager.wrapWithRipple(
             this,
-            Color.argb(
-                38,
-                Color.red(palette.destructive),
-                Color.green(palette.destructive),
-                Color.blue(palette.destructive)
-            )
+            ThemeManager.createTagDrawable(
+                this,
+                Color.argb(
+                    38,
+                    Color.red(palette.destructive),
+                    Color.green(palette.destructive),
+                    Color.blue(palette.destructive)
+                )
+            ),
+            999f,
+            palette
         )
         binding.btnBulkDelete.setTextColor(palette.destructive)
 
         apkAdapter.updateVisualState(palette, isSelectionMode, selectedIds)
+        lastAppliedPalette = palette
+        lastAppliedSelectionMode = isSelectionMode
+    }
+
+    private fun updateDateGroupPill(palette: GlassPalette) {
+        if (dateGroupingEnabled) {
+            binding.btnDateGroup.background = ThemeManager.wrapWithRipple(
+                this, ThemeManager.createChipActiveDrawable(this, palette), 999f, palette, onAccent = true
+            )
+            binding.ivDateGroup.setColorFilter(Color.WHITE)
+        } else {
+            binding.btnDateGroup.background = ThemeManager.wrapWithRipple(
+                this, ThemeManager.createGlassPillDrawable(this, palette), 999f, palette
+            )
+            binding.ivDateGroup.setColorFilter(palette.textSecondary)
+        }
+    }
+
+    private fun updateSortPill(palette: GlassPalette) {
+        val isCustomSort = sortOrder != SortOrder.NEWEST
+        binding.tvSort.text = if (isCustomSort) sortOrder.shortLabel else getString(R.string.sort)
+        binding.btnSort.background = ThemeManager.wrapWithRipple(
+            this, ThemeManager.createGlassPillDrawable(this, palette), 999f, palette
+        )
+        val fg = if (isCustomSort) palette.accent else palette.textPrimary
+        val iconTint = if (isCustomSort) palette.accent else palette.textSecondary
+        binding.ivSort.setColorFilter(iconTint)
+        binding.tvSort.setTextColor(fg)
     }
 
     private fun updatePermissionBanner() {
@@ -527,8 +685,10 @@ class MainActivity : AppCompatActivity() {
         val previousIds = allApks.map { it.id }.toSet()
         lifecycleScope.launch {
             try {
-                val scanned = ApkScanner.scanAllApks(this@MainActivity, store)
+                val scanned = ApkScanner.scanAllApks(this@MainActivity, store, allApks)
                 allApks = scanned
+                lastStatusRefreshMs = System.currentTimeMillis()
+                shouldRefreshStatusesOnResume = false
                 rebuildUi()
 
                 if (showToast) {
@@ -549,6 +709,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startRefreshAnimation() {
         refreshAnimator?.cancel()
+        binding.scanProgressBar.visibility = View.VISIBLE
         refreshAnimator = ObjectAnimator.ofFloat(binding.ivRefresh, View.ROTATION, 0f, 360f).apply {
             duration = 800L
             repeatCount = ObjectAnimator.INFINITE
@@ -560,99 +721,153 @@ class MainActivity : AppCompatActivity() {
     private fun stopRefreshAnimation() {
         refreshAnimator?.cancel()
         binding.ivRefresh.rotation = 0f
+        binding.scanProgressBar.visibility = View.GONE
     }
 
+    private data class ComputedUiState(
+        val filterChips: List<FilterChipItem>,
+        val sorted: List<ApkItem>,
+        val rows: List<ApkListRow>,
+        val totalBytes: Long,
+        val reclaimableBytes: Long
+    )
+
     private fun rebuildUi() {
+        val snapshotApks = allApks
+        val snapshotQuery = searchQuery
+        val snapshotFilter = selectedFilter
+        val snapshotSort = sortOrder
+        val snapshotDateGroup = dateGroupingEnabled
         val palette = ThemeManager.currentPalette(this, store)
 
-        // Status filter chips with live counts
-        val filterChips = listOf(
-            FilterChipItem(ApkFilter.ALL, allApks.size),
-            FilterChipItem(
-                ApkFilter.UPDATES,
-                allApks.count { it.installStatus == InstallStatus.UPDATE_AVAILABLE }
-            ),
-            FilterChipItem(
-                ApkFilter.NOT_INSTALLED,
-                allApks.count { it.installStatus == InstallStatus.NOT_INSTALLED }
-            ),
-            FilterChipItem(
-                ApkFilter.INSTALLED,
-                allApks.count { it.installStatus == InstallStatus.INSTALLED }
-            ),
-            FilterChipItem(
-                ApkFilter.OBSOLETE,
-                allApks.count { it.isCleanable }
-            )
-        )
-        filterAdapter.submit(filterChips, selectedFilter, palette)
+        rebuildJob?.cancel()
+        rebuildJob = lifecycleScope.launch {
+            val state = withContext(Dispatchers.Default) {
+                var updateCount = 0
+                var notInstalledCount = 0
+                var installedCount = 0
+                var cleanableCount = 0
 
-        // Filter by status & search query
-        val filtered = allApks.filter { item ->
-            val filterMatch = when (selectedFilter) {
-                ApkFilter.ALL -> true
-                ApkFilter.UPDATES -> item.installStatus == InstallStatus.UPDATE_AVAILABLE
-                ApkFilter.NOT_INSTALLED -> item.installStatus == InstallStatus.NOT_INSTALLED
-                ApkFilter.INSTALLED -> item.installStatus == InstallStatus.INSTALLED
-                ApkFilter.OBSOLETE -> item.isCleanable
-            }
-            val queryMatch = searchQuery.isBlank() ||
-                item.effectiveLabel.contains(searchQuery, ignoreCase = true) ||
-                item.fileName.contains(searchQuery, ignoreCase = true) ||
-                item.packageName.contains(searchQuery, ignoreCase = true) ||
-                item.folderName.contains(searchQuery, ignoreCase = true)
-            filterMatch && queryMatch
-        }
-
-        // Sort
-        val sorted = when (sortOrder) {
-            SortOrder.NEWEST -> filtered.sortedByDescending { it.lastModified }
-            SortOrder.OLDEST -> filtered.sortedBy { it.lastModified }
-            SortOrder.NAME_ASC -> filtered.sortedBy { it.effectiveLabel.lowercase() }
-            SortOrder.NAME_DESC -> filtered.sortedByDescending { it.effectiveLabel.lowercase() }
-            SortOrder.LARGEST -> filtered.sortedByDescending { it.fileSize }
-            SortOrder.SMALLEST -> filtered.sortedBy { it.fileSize }
-        }
-        visibleApks = sorted
-
-        // Cleanable banner visibility
-        if (selectedFilter == ApkFilter.OBSOLETE && sorted.isNotEmpty()) {
-            val reclaimable = ApkFormatters.formatSize(sorted.sumOf { it.fileSize })
-            binding.tvCleanTitle.text = "${sorted.size} Cleanable • $reclaimable"
-            binding.cleanBanner.visibility = View.VISIBLE
-        } else {
-            binding.cleanBanner.visibility = View.GONE
-        }
-
-        // Build rows with optional Date Grouping
-        val rows = buildList {
-            if (dateGroupingEnabled &&
-                (sortOrder == SortOrder.NEWEST || sortOrder == SortOrder.OLDEST)
-            ) {
-                var lastHeader: String? = null
-                sorted.forEach { item ->
-                    val header = ApkFormatters.formatDateGroupHeader(item.lastModified)
-                    if (header != lastHeader) {
-                        add(ApkListRow.DateHeader(header))
-                        lastHeader = header
+                snapshotApks.forEach { item ->
+                    when (item.installStatus) {
+                        InstallStatus.UPDATE_AVAILABLE -> updateCount++
+                        InstallStatus.NOT_INSTALLED -> notInstalledCount++
+                        InstallStatus.INSTALLED -> installedCount++
+                        InstallStatus.OLDER_VERSION -> Unit
                     }
-                    add(ApkListRow.ApkEntry(item))
+                    if (item.isCleanable) cleanableCount++
                 }
+
+                val filterChips = listOf(
+                    FilterChipItem(ApkFilter.ALL, snapshotApks.size),
+                    FilterChipItem(ApkFilter.UPDATES, updateCount),
+                    FilterChipItem(ApkFilter.NOT_INSTALLED, notInstalledCount),
+                    FilterChipItem(ApkFilter.INSTALLED, installedCount),
+                    FilterChipItem(ApkFilter.OBSOLETE, cleanableCount)
+                )
+
+                val filtered = snapshotApks.filter { item ->
+                    val filterMatch = when (snapshotFilter) {
+                        ApkFilter.ALL -> true
+                        ApkFilter.UPDATES -> item.installStatus == InstallStatus.UPDATE_AVAILABLE
+                        ApkFilter.NOT_INSTALLED -> item.installStatus == InstallStatus.NOT_INSTALLED
+                        ApkFilter.INSTALLED -> item.installStatus == InstallStatus.INSTALLED
+                        ApkFilter.OBSOLETE -> item.isCleanable
+                    }
+                    val queryMatch = snapshotQuery.isBlank() ||
+                        item.effectiveLabel.contains(snapshotQuery, ignoreCase = true) ||
+                        item.fileName.contains(snapshotQuery, ignoreCase = true) ||
+                        item.packageName.contains(snapshotQuery, ignoreCase = true) ||
+                        item.folderName.contains(snapshotQuery, ignoreCase = true)
+                    filterMatch && queryMatch
+                }
+
+                val sorted = when (snapshotSort) {
+                    SortOrder.NEWEST -> filtered.sortedByDescending { it.lastModified }
+                    SortOrder.OLDEST -> filtered.sortedBy { it.lastModified }
+                    SortOrder.NAME_ASC -> filtered.sortedBy { it.effectiveLabel.lowercase() }
+                    SortOrder.NAME_DESC -> filtered.sortedByDescending { it.effectiveLabel.lowercase() }
+                    SortOrder.LARGEST -> filtered.sortedByDescending { it.fileSize }
+                    SortOrder.SMALLEST -> filtered.sortedBy { it.fileSize }
+                }
+
+                val rows = buildList {
+                    if (snapshotDateGroup &&
+                        (snapshotSort == SortOrder.NEWEST || snapshotSort == SortOrder.OLDEST)
+                    ) {
+                        var lastHeader: String? = null
+                        sorted.forEach { item ->
+                            val header = ApkFormatters.formatDateGroupHeader(item.lastModified)
+                            if (header != lastHeader) {
+                                add(ApkListRow.DateHeader(header))
+                                lastHeader = header
+                            }
+                            add(ApkListRow.ApkEntry(item))
+                        }
+                    } else {
+                        sorted.forEach { add(ApkListRow.ApkEntry(it)) }
+                    }
+                }
+
+                val totalBytes = sorted.sumOf { it.fileSize }
+                val reclaimableBytes = if (snapshotFilter == ApkFilter.OBSOLETE) totalBytes else 0L
+
+                ComputedUiState(
+                    filterChips = filterChips,
+                    sorted = sorted,
+                    rows = rows,
+                    totalBytes = totalBytes,
+                    reclaimableBytes = reclaimableBytes
+                )
+            }
+
+            visibleApks = state.sorted
+            filterAdapter.submit(state.filterChips, snapshotFilter, palette)
+
+            if (snapshotFilter == ApkFilter.OBSOLETE && state.sorted.isNotEmpty()) {
+                val reclaimable = ApkFormatters.formatSize(state.reclaimableBytes)
+                binding.tvCleanTitle.text = "${state.sorted.size} Cleanable • $reclaimable"
+                binding.cleanBanner.visibility = View.VISIBLE
             } else {
-                sorted.forEach { add(ApkListRow.ApkEntry(it)) }
+                binding.cleanBanner.visibility = View.GONE
+            }
+
+            updateSortPill(palette)
+            apkAdapter.updateVisualState(palette, isSelectionMode, selectedIds)
+            apkAdapter.submitList(state.rows)
+
+            binding.tvSubtitle.text =
+                "${state.sorted.size} APK${if (state.sorted.size == 1) "" else "s"} • ${ApkFormatters.formatSize(state.totalBytes)}"
+
+            val isEmpty = state.sorted.isEmpty()
+            binding.emptyState.visibility = if (isEmpty) View.VISIBLE else View.GONE
+            binding.rvApks.visibility = if (isEmpty) View.GONE else View.VISIBLE
+
+            if (isEmpty) {
+                when {
+                    snapshotQuery.isNotBlank() -> {
+                        binding.tvEmptyTitle.text = getString(R.string.no_search_results_title)
+                        binding.tvEmptySubtitle.text = getString(R.string.no_search_results_subtitle)
+                        binding.btnEmptyAction.text = getString(R.string.clear_search)
+                    }
+                    snapshotFilter != ApkFilter.ALL -> {
+                        binding.tvEmptyTitle.text = getString(R.string.no_filter_results_title)
+                        binding.tvEmptySubtitle.text = getString(R.string.no_filter_results_subtitle)
+                        binding.btnEmptyAction.text = getString(R.string.show_all_apks)
+                    }
+                    !ApkScanner.hasFullStorageAccess(this@MainActivity) -> {
+                        binding.tvEmptyTitle.text = getString(R.string.empty_title)
+                        binding.tvEmptySubtitle.text = getString(R.string.empty_subtitle)
+                        binding.btnEmptyAction.text = getString(R.string.grant_full_access)
+                    }
+                    else -> {
+                        binding.tvEmptyTitle.text = getString(R.string.empty_title)
+                        binding.tvEmptySubtitle.text = getString(R.string.empty_subtitle)
+                        binding.btnEmptyAction.text = getString(R.string.rescan_device)
+                    }
+                }
             }
         }
-
-        apkAdapter.updateVisualState(palette, isSelectionMode, selectedIds)
-        apkAdapter.submitList(rows)
-
-        // Header subtitle & empty state
-        val totalBytes = sorted.sumOf { it.fileSize }
-        binding.tvSubtitle.text =
-            "${sorted.size} APK${if (sorted.size == 1) "" else "s"} • ${ApkFormatters.formatSize(totalBytes)}"
-
-        binding.emptyState.visibility = if (sorted.isEmpty()) View.VISIBLE else View.GONE
-        binding.rvApks.visibility = if (sorted.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun enterSelectionMode(initialId: String?) {
@@ -728,6 +943,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             runCatching {
+                shouldRefreshStatusesOnResume = true
                 startActivity(installIntent)
             }.onFailure {
                 Toast.makeText(
@@ -778,6 +994,7 @@ class MainActivity : AppCompatActivity() {
                 // Remove FLAG_ACTIVITY_NEW_TASK so startActivityForResult delivers sequential callbacks
                 installIntent.flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
                 runCatching {
+                    shouldRefreshStatusesOnResume = true
                     batchInstallLauncher.launch(installIntent)
                 }.onFailure {
                     processNextBatchInstall()
@@ -819,7 +1036,7 @@ class MainActivity : AppCompatActivity() {
                             allApks = ApkScanner.markDuplicates(
                                 allApks.map { if (it.id == item.id) renamed else it }
                             )
-                            store.saveCachedApks(allApks)
+                            store.saveCachedApksAsync(allApks)
                             rebuildUi()
                             Toast.makeText(
                                 this@MainActivity,
@@ -856,6 +1073,7 @@ class MainActivity : AppCompatActivity() {
                         Intent.ACTION_DELETE,
                         Uri.parse("package:${item.packageName}")
                     )
+                    shouldRefreshStatusesOnResume = true
                     runCatching { startActivity(uninstallIntent) }
                 }
             },
@@ -874,40 +1092,44 @@ class MainActivity : AppCompatActivity() {
 
     private fun showApkDetails(item: ApkItem) {
         val palette = ThemeManager.currentPalette(this, store)
+        val cachedIcon = ApkScanner.getCachedIcon(item)
+
+        // Open dialog immediately with known metadata; load icon + signature/permissions inline
+        val handle = GlassDialogs.showApkDetailsDialog(
+            context = this,
+            palette = palette,
+            item = item,
+            iconBitmap = cachedIcon,
+            inspection = null,
+            onInstall = { installApk(item) },
+            onDelete = {
+                GlassDialogs.showDeleteConfirmDialog(
+                    this,
+                    palette,
+                    1,
+                    item.fileName
+                ) {
+                    startDeleteQueue(listOf(item))
+                }
+            }
+        )
+
         lifecycleScope.launch {
             val iconDeferred = async {
-                ApkScanner.getCachedIcon(item)
-                    ?: ApkScanner.loadIconForItem(this@MainActivity, item)
+                cachedIcon ?: ApkScanner.loadIconForItem(this@MainActivity, item)
             }
             val inspectDeferred = async {
                 ApkScanner.inspectApkDetails(this@MainActivity, item)
             }
             val icon = iconDeferred.await()
             val inspection = inspectDeferred.await()
-
-            GlassDialogs.showApkDetailsDialog(
-                context = this@MainActivity,
-                palette = palette,
-                item = item,
-                iconDrawable = icon,
-                inspection = inspection,
-                onInstall = { installApk(item) },
-                onDelete = {
-                    GlassDialogs.showDeleteConfirmDialog(
-                        this@MainActivity,
-                        palette,
-                        1,
-                        item.fileName
-                    ) {
-                        startDeleteQueue(listOf(item))
-                    }
-                }
-            )
+            handle.updateDetails(icon, inspection)
         }
     }
 
     private fun startDeleteQueue(items: List<ApkItem>) {
         pendingDeleteQueue.clear()
+        deletedIdsInBatch.clear()
         pendingDeleteQueue.addAll(items)
         deletedInBatchCount = 0
         processNextPendingDelete()
@@ -917,12 +1139,22 @@ class MainActivity : AppCompatActivity() {
         val next = pendingDeleteQueue.removeFirstOrNull()
         if (next == null) {
             if (deletedInBatchCount > 0) {
+                if (deletedIdsInBatch.isNotEmpty()) {
+                    allApks = ApkScanner.markDuplicates(
+                        allApks.filterNot { it.id in deletedIdsInBatch }
+                    )
+                    val updatedSnapshot = allApks
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        store.saveCachedApks(updatedSnapshot)
+                    }
+                    rebuildUi()
+                }
                 Toast.makeText(
                     this,
                     "Deleted $deletedInBatchCount APK${if (deletedInBatchCount > 1) "s" else ""}",
                     Toast.LENGTH_SHORT
                 ).show()
-                refreshApks(showToast = false)
+                deletedIdsInBatch.clear()
             }
             return
         }
@@ -931,9 +1163,7 @@ class MainActivity : AppCompatActivity() {
             when (val res = ApkScanner.deleteApk(this@MainActivity, store, next)) {
                 is DeleteResult.Deleted -> {
                     deletedInBatchCount++
-                    allApks = ApkScanner.markDuplicates(allApks.filterNot { it.id == next.id })
-                    store.saveCachedApks(allApks)
-                    rebuildUi()
+                    deletedIdsInBatch.add(next.id)
                     processNextPendingDelete()
                 }
                 is DeleteResult.NeedsPermission -> {
@@ -969,7 +1199,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        searchJob?.cancel()
+        rebuildJob?.cancel()
         refreshAnimator?.cancel()
+        refreshAnimator = null
+        ThemeManager.cancelAmbientAnimation()
+        GlassDialogs.dismissActiveDialog()
         super.onDestroy()
     }
 }
